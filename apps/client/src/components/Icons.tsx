@@ -41,6 +41,7 @@ export function Icon({ d, size = 20 }: { d: string; size?: number }) {
 export const ICONS = {
   back: "M15 18l-6-6 6-6",
   close: "M6 6l12 12M18 6L6 18",
+  edit: "M4 20h4L19 9l-4-4L4 16zM13 7l4 4",
   book: "M4 4h12a4 4 0 0 1 4 4v12H8a4 4 0 0 1-4-4zM8 9h8M8 13h6",
   share: "M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M16 6l-4-4-4 4M12 2v13",
   situer: "M12 3v18M5 8l-3 4 3 4M19 8l3 4-3 4",

@@ -43,7 +43,7 @@ export function App() {
       />
     );
   } else if (c.lobby && c.me) {
-    screen = <Lobby lobby={c.lobby} me={c.me} onAddBot={c.send.addBot} onRemoveBot={c.send.removeBot} onStart={c.send.start} onLeave={c.leave} />;
+    screen = <Lobby lobby={c.lobby} me={c.me} onAddBot={c.send.addBot} onRemoveBot={c.send.removeBot} onStart={c.send.start} onLeave={c.leave} onProfile={c.send.profile} />;
   } else {
     screen = <Home busy={c.status === "connecting"} initialCode={initialCode} onCreate={c.create} onJoin={c.join} />;
   }

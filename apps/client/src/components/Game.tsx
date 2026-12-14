@@ -11,6 +11,7 @@ import { NotebookPanel, rangeLabel } from "./Notebook";
 import { DecodeDialog } from "./Decode";
 import { Results } from "./Results";
 import { Coach, TUTO_KEY } from "./Coach";
+import { Avatar } from "./Avatar";
 
 function useNow(active: boolean) {
   const [now, setNow] = useState(Date.now());
@@ -128,9 +129,9 @@ export function Game({
             const info = names.get(p.id);
             const badge = p.decodedAtRound !== null ? ["ok", t("game.statusDecoded")] : p.eliminated ? ["out", t("game.statusOut")] : p.jammed ? ["warn", t("game.statusJammed")] : p.hasActed ? ["ok", t("game.played")] : ["", t("game.thinking")];
             return (
-              <div key={p.id} className="opp-card">
+              <div key={p.id} className={`opp-card${p.decodedAtRound !== null ? " is-decoded" : p.eliminated ? " is-out" : p.hasActed ? " is-acted" : ""}`}>
                 <div className="opp-head">
-                  <span className="dot" style={{ background: info?.color }} />
+                  <Avatar avatar={info?.avatar ?? 0} color={info?.color ?? "#888"} size={22} />
                   <span className="opp-name">{info?.name ?? "?"}</span>
                   {view.status === "playing" && <span className={`badge ${badge[0]}`}>{badge[1]}</span>}
                 </div>

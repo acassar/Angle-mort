@@ -1,9 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Client, type Room } from "@colyseus/sdk";
 import type { Action, AnnounceResult, Answer, Guess } from "@angle-mort/engine";
-import type { BotLevel, LobbyMessage, PublicEvent, ViewMessage } from "@angle-mort/protocol";
+import type { BotLevel, JoinOptions, LobbyMessage, PublicEvent, ViewMessage } from "@angle-mort/protocol";
 
 const TOKEN_KEY = "angle-mort:reconnect";
+const LOOK_KEY = "angle-mort:look";
+
+/** Avatar et couleur préférés, gardés d'une partie à l'autre. */
+export interface Look {
+  avatar?: number;
+  color?: string;
+}
+
+export function savedLook(): Look {
+  try {
+    const v = JSON.parse(localStorage.getItem(LOOK_KEY) ?? "{}") as Look;
+    return typeof v === "object" && v !== null ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveLook(look: Look): void {
+  localStorage.setItem(LOOK_KEY, JSON.stringify({ ...savedLook(), ...look }));
+}
 
 export function serverUrl(): string {
   const fromEnv = import.meta.env.VITE_SERVER_URL as string | undefined;
@@ -30,7 +50,7 @@ export interface Connection {
   join: (code: string, name: string) => Promise<void>;
   leave: () => void;
   send: {
-    profile: (name: string, color: string) => void;
+    profile: (p: { name?: string } & Look) => void;
     addBot: (level: BotLevel) => void;
     removeBot: (id: string) => void;
     start: () => void;
@@ -143,7 +163,7 @@ export function useConnection(): Connection {
     async (name: string) => {
       setStatus("connecting");
       try {
-        attach(await getClient().create("partie", { name }));
+        attach(await getClient().create("partie", { name, ...savedLook() } satisfies JoinOptions));
       } catch (e) {
         fail(e);
       }
@@ -155,7 +175,7 @@ export function useConnection(): Connection {
     async (code: string, name: string) => {
       setStatus("connecting");
       try {
-        attach(await getClient().joinById(code, { name }));
+        attach(await getClient().joinById(code, { name, ...savedLook() } satisfies JoinOptions));
       } catch (e) {
         fail(e);
       }
@@ -187,7 +207,10 @@ export function useConnection(): Connection {
     join,
     leave,
     send: {
-      profile: (name, color) => msg("profile", { name, color }),
+      profile: (p) => {
+        saveLook({ ...(p.avatar !== undefined && { avatar: p.avatar }), ...(p.color !== undefined && { color: p.color }) });
+        msg("profile", p);
+      },
       addBot: (level) => msg("addBot", { level }),
       removeBot: (id) => msg("removeBot", { id }),
       start: () => msg("start"),

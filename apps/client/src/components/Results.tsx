@@ -1,10 +1,12 @@
 import type { LobbyMessage, ViewMessage } from "@angle-mort/protocol";
 import { useI18n } from "../i18n";
 import { HiddenTile } from "./Tiles";
+import { Avatar } from "./Avatar";
 
 export function Results({ msg, lobby, onAgain, onLeave }: { msg: ViewMessage; lobby: LobbyMessage; onAgain: () => void; onLeave: () => void }) {
   const { t } = useI18n();
   const view = msg.view;
+  const players = new Map(lobby.players.map((p) => [p.id, p]));
   const names = new Map(lobby.players.map((p) => [p.id, p.name]));
   const ranking = msg.ranking ?? [];
   const winner = ranking[0];
@@ -26,6 +28,7 @@ export function Results({ msg, lobby, onAgain, onLeave }: { msg: ViewMessage; lo
           {ranking.map((r) => (
             <li key={r.id} className={r.id === view.me ? "is-me" : ""}>
               <span className={`place ${r.place <= 3 ? "accent" : "muted"}`}>{t("end.place", { n: r.place })}</span>
+              {players.get(r.id) && <Avatar avatar={players.get(r.id)!.avatar} color={players.get(r.id)!.color} size={28} />}
               <span className="grow">{names.get(r.id) ?? "?"}</span>
               <span className="muted">
                 {r.decodedAtRound !== null ? t("end.decodedAt", { n: r.decodedAtRound }) : r.eliminated ? t("end.eliminated") : r.announced ? t("end.correct", { n: r.correct }) : t("end.notDecoded")}

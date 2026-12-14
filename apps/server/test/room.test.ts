@@ -101,6 +101,21 @@ describe("salon", () => {
     expect(l.players.find((p) => p.id === guest.room.sessionId)!.color).not.toBe(hostColor);
   });
 
+  it("garde l'avatar et la couleur choisis, et refuse un avatar invalide", async () => {
+    const host = await hostRoom();
+    const room = await colyseus.sdk.joinById(host.lobby.code, { name: "Zoé", avatar: 7, color: "#F472B6" });
+    const me = () => host.rec.next<LobbyMessage>("lobby", (m) => m.players.some((p) => p.id === room.sessionId));
+    let p = (await me()).players.find((x) => x.id === room.sessionId)!;
+    expect(p.avatar).toBe(7);
+    expect(p.color).toBe("#F472B6");
+    room.send("profile", { avatar: 99 });
+    room.send("profile", { avatar: 3, name: "Zoé 2" });
+    const l = await host.rec.next<LobbyMessage>("lobby", (m) => m.players.some((x) => x.name === "Zoé 2"));
+    p = l.players.find((x) => x.id === room.sessionId)!;
+    expect(p.avatar).toBe(3);
+    await room.leave(true);
+  });
+
   it("transmet le rôle d'hôte quand l'hôte part", async () => {
     const host = await hostRoom();
     const guest = await joinRoom(host.lobby.code, "Léa");
