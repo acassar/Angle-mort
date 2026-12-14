@@ -25,7 +25,7 @@ import {
   type LobbyPlayer,
   type RoomStatus,
   type ViewMessage,
-} from "./protocol.js";
+} from "@angle-mort/protocol";
 
 interface Seat {
   id: PlayerId;

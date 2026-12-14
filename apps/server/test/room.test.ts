@@ -3,7 +3,7 @@ import { boot, type ColyseusTestServer } from "@colyseus/testing";
 import type { Room as ClientRoom } from "@colyseus/sdk";
 import { createServer } from "../src/app.config.js";
 import { GameRoom } from "../src/GameRoom.js";
-import type { LobbyMessage, ViewMessage } from "../src/protocol.js";
+import type { LobbyMessage, ViewMessage } from "@angle-mort/protocol";
 import type { GameState, Guess } from "@angle-mort/engine";
 
 let colyseus: ColyseusTestServer;

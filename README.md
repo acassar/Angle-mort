@@ -12,7 +12,9 @@ Stack : PWA en TypeScript (Vite + React), serveur temps réel Colyseus (Node.js)
 | Dossier | Contenu |
 | --- | --- |
 | `packages/engine` | Moteur de règles en TypeScript pur, déduction (carnet) et bots. Partagé par le serveur et le client. |
-| `apps/server` | Serveur temps réel Colyseus : salons par code, bots, manches chronométrées, reconnexion. Protocole dans `src/protocol.ts`. |
+| `packages/protocol` | Types des messages échangés entre client et serveur. |
+| `apps/client` | PWA Vite + React, en français, anglais et allemand. Vue mobile et vue ordinateur. |
+| `apps/server` | Serveur temps réel Colyseus : salons par code, bots, manches chronométrées, reconnexion. |
 
 ## Commandes
 
@@ -21,5 +23,6 @@ pnpm install
 pnpm test        # tests de tous les paquets
 pnpm typecheck   # vérification TypeScript
 pnpm simulate    # rapport d'équilibrage (200 parties par configuration)
-pnpm --filter @angle-mort/server dev   # serveur sur http://localhost:2567
+pnpm dev        # serveur (http://localhost:2567) + client (http://localhost:5173)
+pnpm e2e        # parcours complet dans Chrome (hôte mobile, invité ordinateur, bot), captures dans apps/client/e2e/shots
 ```

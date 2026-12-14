@@ -1,0 +1,52 @@
+import { useEffect } from "react";
+import { useConnection } from "./net";
+import { useI18n } from "./i18n";
+import { Home } from "./components/Home";
+import { Lobby } from "./components/Lobby";
+import { Game } from "./components/Game";
+import { Toasts } from "./components/Toasts";
+
+export function App() {
+  const c = useConnection();
+  const { t, lang } = useI18n();
+  const initialCode = new URLSearchParams(location.search).get("salon") ?? "";
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
+  // Une fois dans un salon, l'URL partageable reflète son code.
+  useEffect(() => {
+    const url = new URL(location.href);
+    if (c.lobby) url.searchParams.set("salon", c.lobby.code);
+    else url.searchParams.delete("salon");
+    history.replaceState(null, "", url);
+  }, [c.lobby?.code]);
+
+  let screen;
+  if (c.lobby && c.me && c.game && c.lobby.status !== "lobby") {
+    screen = (
+      <Game
+        msg={c.game}
+        lobby={c.lobby}
+        lastAnswer={c.lastAnswer}
+        onAction={c.send.action}
+        onAnnounce={c.send.announce}
+        onDismissAnswer={c.dismissAnswer}
+        onBackToLobby={c.send.backToLobby}
+        onLeave={c.leave}
+      />
+    );
+  } else if (c.lobby && c.me) {
+    screen = <Lobby lobby={c.lobby} me={c.me} onAddBot={c.send.addBot} onRemoveBot={c.send.removeBot} onStart={c.send.start} onLeave={c.leave} />;
+  } else {
+    screen = <Home busy={c.status === "connecting"} initialCode={initialCode} onCreate={c.create} onJoin={c.join} />;
+  }
+
+  return (
+    <>
+      {screen}
+      {c.status === "reconnecting" && <div className="banner">{t("conn.lost")}</div>}
+      <Toasts notices={c.notices} lobby={c.lobby} onDismiss={c.dismissNotice} />
+    </>
+  );
+}

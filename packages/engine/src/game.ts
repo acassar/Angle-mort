@@ -267,6 +267,8 @@ export interface RankingEntry {
   readonly place: number;
   readonly decodedAtRound: number | null;
   readonly correct: number;
+  /** A fait au moins une annonce (sinon `correct` ne veut rien dire). */
+  readonly announced: boolean;
   readonly eliminated: boolean;
 }
 
@@ -291,7 +293,7 @@ export function ranking(state: GameState): RankingEntry[] {
     const prev = sorted[i - 1];
     const tied = prev !== undefined && key(prev)[0] === key(p)[0] && key(prev)[1] === key(p)[1] && key(p)[0] !== 0;
     const place = tied ? result[i - 1]!.place : i + 1;
-    result.push({ id: p.id, place, decodedAtRound: p.decodedAtRound, correct: correctForRanking(p), eliminated: p.eliminated });
+    result.push({ id: p.id, place, decodedAtRound: p.decodedAtRound, correct: correctForRanking(p), announced: p.finalCorrect !== null || p.misses > 0 || p.decodedAtRound !== null, eliminated: p.eliminated });
   });
   return result;
 }

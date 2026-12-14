@@ -1,0 +1,282 @@
+import { useEffect, useMemo, useState } from "react";
+import { notebook, type Action, type Guess, type PlayerView } from "@angle-mort/engine";
+import type { LobbyMessage, ViewMessage } from "@angle-mort/protocol";
+import { useI18n } from "../i18n";
+import { answerText } from "../format";
+import type { Answer } from "@angle-mort/engine";
+import { Dialog } from "./Dialog";
+import { ICONS, Icon } from "./Icons";
+import { HiddenTile, Tile } from "./Tiles";
+import { NotebookPanel, rangeLabel } from "./Notebook";
+import { DecodeDialog } from "./Decode";
+import { Results } from "./Results";
+
+function useNow(active: boolean) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!active) return;
+    const id = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(id);
+  }, [active]);
+  return now;
+}
+
+export function useHelp(): [boolean, (v: boolean) => void] {
+  const [help, setHelp] = useState(() => localStorage.getItem("help") !== "off");
+  return [help, (v) => (localStorage.setItem("help", v ? "on" : "off"), setHelp(v))];
+}
+
+export function Game({
+  msg,
+  lobby,
+  lastAnswer,
+  onAction,
+  onAnnounce,
+  onDismissAnswer,
+  onBackToLobby,
+  onLeave,
+}: {
+  msg: ViewMessage;
+  lobby: LobbyMessage;
+  lastAnswer: Answer | null;
+  onAction: (a: Action) => void;
+  onAnnounce: (g: Guess) => void;
+  onDismissAnswer: () => void;
+  onBackToLobby: () => void;
+  onLeave: () => void;
+}) {
+  const { t } = useI18n();
+  const view = msg.view;
+  const [help, setHelp] = useHelp();
+  const [signal, setSignal] = useState<number | null>(null);
+  const [beacon, setBeacon] = useState<number | null>(null);
+  const [panel, setPanel] = useState<"none" | "notebook" | "decode" | "menu">("none");
+  const now = useNow(view.status !== "ended");
+  const names = useMemo(() => new Map(lobby.players.map((p) => [p.id, p])), [lobby]);
+  const nb = useMemo(() => notebook(view), [view]);
+  const me = view.players.find((p) => p.id === view.me)!;
+  const acted = me.hasActed;
+
+  // Nouvelle manche : on oublie la sélection.
+  useEffect(() => {
+    setSignal(null);
+    setBeacon(null);
+  }, [view.round, view.status]);
+  useEffect(() => {
+    if (signal !== null && !view.radar.includes(signal)) setSignal(null);
+  }, [view.radar, signal]);
+
+  if (view.status === "ended") {
+    return <Results msg={msg} lobby={lobby} onAgain={onBackToLobby} onLeave={onLeave} />;
+  }
+
+  const remaining = msg.deadline ? Math.max(0, msg.deadline - now) : 0;
+  const total = (view.status === "final" ? lobby.roundSeconds : lobby.roundSeconds) * 1000;
+  const pct = Math.min(100, (remaining / total) * 100);
+  const secs = Math.ceil(remaining / 1000);
+  const timer = `0:${String(Math.min(59, secs)).padStart(2, "0")}`;
+  const others = view.players.filter((p) => p.id !== view.me);
+  const actedCount = view.players.filter((p) => p.hasActed).length;
+  const activeCount = view.players.filter((p) => !p.eliminated && p.decodedAtRound === null && !p.jammed).length;
+  const canPick = view.canAct && !acted;
+  const fresh = view.radar[view.radar.length - 1];
+
+  const send = (a: Action) => {
+    onAction(a);
+    setSignal(null);
+    setBeacon(null);
+  };
+
+  let status: string;
+  if (view.status === "final") status = view.canAnnounce ? t("game.finalHint") : t("game.decoded");
+  else if (me.decodedAtRound !== null) status = t("game.decoded");
+  else if (me.eliminated) status = t("game.eliminated");
+  else if (me.jammed) status = t("game.jammed");
+  else if (acted) status = t("game.sent", { n: actedCount, total: activeCount });
+  else if (signal === null && beacon === null) status = t("game.pickSignal");
+  else if (signal !== null && beacon === null) status = t("game.pickSignal");
+  else if (signal === null) status = t("game.pickBoth");
+  else status = "";
+
+  return (
+    <main className="screen game">
+      <header className="topbar">
+        <button type="button" className="icon-btn" aria-label={t("game.menuLeave")} onClick={() => setPanel("menu")}>
+          <Icon d={ICONS.exit} />
+        </button>
+        <div className="timer">
+          <div className="timer-label">
+            {view.status === "final" ? t("game.final") : t("game.round", { n: view.round, max: view.config.maxRounds })} ·{" "}
+            <span className="accent">{timer}</span>
+          </div>
+          <div className="timer-track" aria-hidden="true">
+            <div className="timer-fill" style={{ width: `${pct}%` }} />
+          </div>
+        </div>
+        <button type="button" className="icon-btn nb-toggle" aria-label={t("game.notebook")} onClick={() => setPanel("notebook")}>
+          <Icon d={ICONS.book} />
+        </button>
+      </header>
+
+      <div className="game-layout">
+        <section className="opponents" aria-label={t("lobby.players")}>
+          {others.map((p) => {
+            const info = names.get(p.id);
+            const badge = p.decodedAtRound !== null ? ["ok", t("game.statusDecoded")] : p.eliminated ? ["out", t("game.statusOut")] : p.jammed ? ["warn", t("game.statusJammed")] : p.hasActed ? ["ok", t("game.played")] : ["", t("game.thinking")];
+            return (
+              <div key={p.id} className="opp-card">
+                <div className="opp-head">
+                  <span className="dot" style={{ background: info?.color }} />
+                  <span className="opp-name">{info?.name ?? "?"}</span>
+                  {view.status === "playing" && <span className={`badge ${badge[0]}`}>{badge[1]}</span>}
+                </div>
+                <div className="opp-tiles">
+                  {(p.code ?? []).map((n) => (
+                    <Tile key={n} signal={view.signals[n]!} size="s" />
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </section>
+
+        <div className="center-col">
+          <section className="radar-box" aria-label={t("game.radar")}>
+            <div className="row-between">
+              <span className="label-radar">
+                {t("game.radar")} · {t("lobby.signals", { n: view.signals.length - 1 })}
+              </span>
+              {fresh !== undefined && <span className="muted small">{t("game.new", { n: fresh })}</span>}
+            </div>
+            <div className="radar-tiles">
+              {view.radar.map((n) => (
+                <Tile
+                  key={n}
+                  signal={view.signals[n]!}
+                  size="l"
+                  fresh={n === fresh}
+                  selected={signal === n}
+                  onClick={canPick ? () => setSignal(signal === n ? null : n) : undefined}
+                />
+              ))}
+            </div>
+            {view.archives.length > 0 && (
+              <div className="archives">
+                <span className="muted small">{t("game.archives")}</span>
+                {view.archives.slice(-8).map((n) => (
+                  <span key={n} className="chip">
+                    {n}
+                  </span>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="my-code">
+            <div className="row-between">
+              <h2 className="h3">{t("game.myCode")}</h2>
+              <span className="muted small">{t("game.echoHint", { n: me.echoLeft })}</span>
+            </div>
+            <div className="my-tiles">
+              {view.myBeacons.map((b) => (
+                <HiddenTile
+                  key={b.position}
+                  freq={b.freq}
+                  position={b.position}
+                  n={b.n}
+                  hint={help ? rangeLabel(nb[b.position] ?? []) : undefined}
+                  selected={beacon === b.position}
+                  onClick={canPick ? () => setBeacon(beacon === b.position ? null : b.position) : undefined}
+                />
+              ))}
+            </div>
+          </section>
+
+          <footer className="actions">
+            <p className="status-line" role="status">
+              {status}
+            </p>
+            {view.status === "playing" && (
+              <div className="action-row">
+                <button type="button" className="action-btn" disabled={!canPick || signal === null} onClick={() => send({ kind: "situer", signal: signal! })}>
+                  <Icon d={ICONS.situer} size={18} />
+                  <span className="action-name">{t("game.situer")}</span>
+                  <span className="action-hint">{t("game.situerHint")}</span>
+                </button>
+                <button
+                  type="button"
+                  className="action-btn"
+                  disabled={!canPick || signal === null || beacon === null}
+                  onClick={() => send({ kind: "comparer", signal: signal!, beacon: beacon! })}
+                >
+                  <Icon d={ICONS.comparer} size={18} />
+                  <span className="action-name">{t("game.comparer")}</span>
+                  <span className="action-hint">{t("game.comparerHint")}</span>
+                </button>
+                <button type="button" className="action-btn" disabled={!canPick || beacon === null || me.echoLeft <= 0} onClick={() => send({ kind: "echo", beacon: beacon! })}>
+                  <Icon d={ICONS.echo} size={18} />
+                  <span className="action-name">{t("game.echo")}</span>
+                  <span className="action-hint">{t("game.echoHint", { n: me.echoLeft })}</span>
+                </button>
+              </div>
+            )}
+            <button type="button" className="btn btn-warn" disabled={!view.canAnnounce} onClick={() => setPanel("decode")}>
+              {t("game.decode")}
+            </button>
+          </footer>
+        </div>
+
+        <aside className="side-notebook">
+          <NotebookPanel view={view} nb={nb} help={help} onHelp={setHelp} />
+        </aside>
+      </div>
+
+      {panel === "notebook" && (
+        <Dialog title={t("nb.title")} onClose={() => setPanel("none")}>
+          <NotebookPanel view={view} nb={nb} help={help} onHelp={setHelp} />
+          <button type="button" className="btn btn-ghost" onClick={() => setPanel("none")}>
+            {t("nb.back")}
+          </button>
+        </Dialog>
+      )}
+      {panel === "decode" && (
+        <DecodeDialog
+          view={view}
+          prefill={help ? nb.map((l) => (l.length === 1 ? l[0]! : null)) : [null, null, null, null]}
+          onSubmit={(g) => {
+            onAnnounce(g);
+            setPanel("none");
+          }}
+          onClose={() => setPanel("none")}
+        />
+      )}
+      {panel === "menu" && (
+        <Dialog title={t("game.menuLeave")} onClose={() => setPanel("none")}>
+          <button type="button" className="btn btn-warn" onClick={onLeave}>
+            {t("lobby.leave")}
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={() => setPanel("none")}>
+            {t("decode.cancel")}
+          </button>
+        </Dialog>
+      )}
+      {lastAnswer && panel === "none" && <AnswerSheet answer={lastAnswer} view={view} onClose={onDismissAnswer} />}
+    </main>
+  );
+}
+
+function AnswerSheet({ answer, view, onClose }: { answer: Answer; view: PlayerView; onClose: () => void }) {
+  const { t } = useI18n();
+  return (
+    <Dialog kicker={t(`answer.title.${answer.kind}`)} title={answerText(t, answer)} onClose={onClose}>
+      {answer.kind !== "echo" && (
+        <div className="answer-signal">
+          <Tile signal={view.signals[answer.signal]!} size="l" selected />
+        </div>
+      )}
+      <button type="button" className="btn btn-primary" onClick={onClose}>
+        {t("answer.close")}
+      </button>
+    </Dialog>
+  );
+}
