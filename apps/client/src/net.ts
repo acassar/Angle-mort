@@ -67,6 +67,8 @@ export function useConnection(): Connection {
   const room = useRef<Room | null>(null);
   const noticeId = useRef(0);
   const resuming = useRef(false);
+  /** Choix d'avatar ou de couleur envoyé, enregistré seulement une fois accepté par le serveur. */
+  const pendingLook = useRef<Look | null>(null);
   const [status, setStatus] = useState<Connection["status"]>("idle");
   const [me, setMe] = useState<string | null>(null);
   const [lobby, setLobby] = useState<LobbyMessage | null>(null);
@@ -91,6 +93,15 @@ export function useConnection(): Connection {
       sessionStorage.setItem(TOKEN_KEY, r.reconnectionToken);
       r.onMessage("lobby", (m: LobbyMessage) => {
         setLobby(m);
+        const asked = pendingLook.current;
+        const mine = m.players.find((p) => p.id === r.sessionId);
+        if (asked && mine) {
+          pendingLook.current = null;
+          saveLook({
+            ...(asked.avatar === mine.avatar && { avatar: mine.avatar }),
+            ...(asked.color === mine.color && { color: mine.color }),
+          });
+        }
         if (m.status === "lobby") {
           setGame(null);
           setLastAnswer(null);
@@ -208,7 +219,7 @@ export function useConnection(): Connection {
     leave,
     send: {
       profile: (p) => {
-        saveLook({ ...(p.avatar !== undefined && { avatar: p.avatar }), ...(p.color !== undefined && { color: p.color }) });
+        pendingLook.current = { ...(p.avatar !== undefined && { avatar: p.avatar }), ...(p.color !== undefined && { color: p.color }) };
         msg("profile", p);
       },
       addBot: (level) => msg("addBot", { level }),
