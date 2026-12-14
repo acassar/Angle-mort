@@ -53,6 +53,8 @@ export function Game({
   const [beacon, setBeacon] = useState<number | null>(null);
   const [panel, setPanel] = useState<"none" | "notebook" | "decode" | "menu">("none");
   const [tour, setTour] = useState(() => !localStorage.getItem(TUTO_KEY));
+  // L'étape vit ici : ouvrir un panneau masque la visite sans la faire repartir de zéro.
+  const [tourStep, setTourStep] = useState(0);
   const now = useNow(view.status !== "ended");
   const names = useMemo(() => new Map(lobby.players.map((p) => [p.id, p])), [lobby]);
   const nb = useMemo(() => notebook(view), [view]);
@@ -259,6 +261,7 @@ export function Game({
             className="btn btn-soft"
             onClick={() => {
               setPanel("none");
+              setTourStep(0);
               setTour(true);
             }}
           >
@@ -272,7 +275,7 @@ export function Game({
           </button>
         </Dialog>
       )}
-      {tour && panel === "none" && <Coach onDone={() => setTour(false)} />}
+      {tour && panel === "none" && <Coach step={tourStep} onStep={setTourStep} onDone={() => setTour(false)} />}
       {lastAnswer && panel === "none" && !tour && <AnswerSheet answer={lastAnswer} view={view} onClose={onDismissAnswer} />}
     </main>
   );

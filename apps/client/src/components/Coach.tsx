@@ -22,11 +22,10 @@ function findTarget(selectors: string[]): HTMLElement | null {
 }
 
 /** Visite guidée de la première partie : un projecteur sur chaque zone et une bulle d'explication. */
-export function Coach({ onDone }: { onDone: () => void }) {
+export function Coach({ step, onStep, onDone }: { step: number; onStep: (step: number) => void; onDone: () => void }) {
   const { t } = useI18n();
-  const [step, setStep] = useState(0);
   const [rect, setRect] = useState<DOMRect | null>(null);
-  const current = STEPS[step]!;
+  const current = STEPS[Math.min(step, STEPS.length - 1)]!;
 
   useLayoutEffect(() => {
     const update = () => setRect(findTarget(current.target)?.getBoundingClientRect() ?? null);
@@ -76,7 +75,7 @@ export function Coach({ onDone }: { onDone: () => void }) {
           <button type="button" className="btn-text" onClick={finish}>
             {t("tuto.skip")}
           </button>
-          <button type="button" className="btn btn-primary coach-next" onClick={() => (last ? finish() : setStep(step + 1))}>
+          <button type="button" className="btn btn-primary coach-next" onClick={() => (last ? finish() : onStep(step + 1))}>
             {last ? t("tuto.go") : t("tuto.next")}
           </button>
         </div>
