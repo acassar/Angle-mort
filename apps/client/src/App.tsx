@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useConnection } from "./net";
 import { useI18n } from "./i18n";
 import { Home } from "./components/Home";
@@ -14,11 +14,17 @@ export function App() {
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
-  // Une fois dans un salon, l'URL partageable reflète son code.
+  // Une fois dans un salon, l'URL partageable reflète son code ; on ne l'efface qu'en quittant un salon.
+  const hadLobby = useRef(false);
   useEffect(() => {
     const url = new URL(location.href);
-    if (c.lobby) url.searchParams.set("salon", c.lobby.code);
-    else url.searchParams.delete("salon");
+    if (c.lobby) {
+      url.searchParams.set("salon", c.lobby.code);
+      hadLobby.current = true;
+    } else if (hadLobby.current) {
+      url.searchParams.delete("salon");
+      hadLobby.current = false;
+    } else return;
     history.replaceState(null, "", url);
   }, [c.lobby?.code]);
 

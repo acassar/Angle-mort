@@ -14,8 +14,8 @@ const chrome = process.env.CHROME_PATH ?? "/usr/bin/google-chrome";
 
 const procs = [];
 function run(cmd, args, cwd, env = {}) {
-  const p = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
-  p.stderr.on("data", (d) => process.env.DEBUG && process.stderr.write(d));
+  // Groupe de processus dédié : on arrête aussi les petits-enfants lancés par npx.
+  const p = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, stdio: ["ignore", process.env.DEBUG ? "inherit" : "ignore", process.env.DEBUG ? "inherit" : "ignore"], detached: true });
   procs.push(p);
   return p;
 }
@@ -101,6 +101,10 @@ try {
   failed = true;
   console.error(e);
 } finally {
-  for (const p of procs) p.kill();
+  for (const p of procs) {
+    try {
+      process.kill(-p.pid, "SIGTERM");
+    } catch {}
+  }
 }
 process.exit(failed ? 1 : 0);

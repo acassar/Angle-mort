@@ -59,6 +59,7 @@ export function createGame(playerIds: readonly PlayerId[], seed: number, config?
       bestCorrect: 0,
       finalPending: false,
       finalCorrect: null,
+      announceCount: 0,
       pendingAction: null,
       answers: [],
     };
@@ -217,6 +218,7 @@ export function announce(state: GameState, id: PlayerId, guess: Guess): Announce
     throw new GameError("invalid_guess", `Une annonce contient 4 numéros entiers de 1 à ${total}`);
   }
   const correct = guess.filter((n, i) => n === p.code[i]).length;
+  p.announceCount++;
   p.bestCorrect = Math.max(p.bestCorrect, correct);
   const decoded = correct === 4;
 
@@ -293,7 +295,7 @@ export function ranking(state: GameState): RankingEntry[] {
     const prev = sorted[i - 1];
     const tied = prev !== undefined && key(prev)[0] === key(p)[0] && key(prev)[1] === key(p)[1] && key(p)[0] !== 0;
     const place = tied ? result[i - 1]!.place : i + 1;
-    result.push({ id: p.id, place, decodedAtRound: p.decodedAtRound, correct: correctForRanking(p), announced: p.finalCorrect !== null || p.misses > 0 || p.decodedAtRound !== null, eliminated: p.eliminated });
+    result.push({ id: p.id, place, decodedAtRound: p.decodedAtRound, correct: correctForRanking(p), announced: p.announceCount > 0, eliminated: p.eliminated });
   });
   return result;
 }

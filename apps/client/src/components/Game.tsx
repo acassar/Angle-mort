@@ -71,10 +71,10 @@ export function Game({
   }
 
   const remaining = msg.deadline ? Math.max(0, msg.deadline - now) : 0;
-  const total = (view.status === "final" ? lobby.roundSeconds : lobby.roundSeconds) * 1000;
+  const total = (view.status === "final" ? lobby.finalSeconds : lobby.roundSeconds) * 1000;
   const pct = Math.min(100, (remaining / total) * 100);
   const secs = Math.ceil(remaining / 1000);
-  const timer = `0:${String(Math.min(59, secs)).padStart(2, "0")}`;
+  const timer = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
   const others = view.players.filter((p) => p.id !== view.me);
   const actedCount = view.players.filter((p) => p.hasActed).length;
   const activeCount = view.players.filter((p) => !p.eliminated && p.decodedAtRound === null && !p.jammed).length;
@@ -88,15 +88,15 @@ export function Game({
   };
 
   let status: string;
-  if (view.status === "final") status = view.canAnnounce ? t("game.finalHint") : t("game.decoded");
-  else if (me.decodedAtRound !== null) status = t("game.decoded");
+  if (me.decodedAtRound !== null) status = t("game.decoded");
   else if (me.eliminated) status = t("game.eliminated");
+  else if (view.status === "final") status = view.canAnnounce ? t("game.finalHint") : t("game.finalDone");
   else if (me.jammed) status = t("game.jammed");
   else if (acted) status = t("game.sent", { n: actedCount, total: activeCount });
   else if (signal === null && beacon === null) status = t("game.pickSignal");
-  else if (signal !== null && beacon === null) status = t("game.pickSignal");
-  else if (signal === null) status = t("game.pickBoth");
-  else status = "";
+  else if (beacon === null) status = t("game.pickAction");
+  else if (signal === null) status = t("game.pickEcho");
+  else status = t("game.pickCompare");
 
   return (
     <main className="screen game">

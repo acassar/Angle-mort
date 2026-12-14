@@ -29,10 +29,16 @@ export function Lobby({
     const shareData = { title: "Angle Mort", url: link };
     if (navigator.share) {
       await navigator.share(shareData).catch(() => undefined);
-    } else {
-      await navigator.clipboard?.writeText(link);
+      return;
+    }
+    try {
+      // Le presse-papiers n'existe que sur une origine sécurisée (https ou localhost).
+      if (!navigator.clipboard) throw new Error("clipboard");
+      await navigator.clipboard.writeText(link);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
+    } catch {
+      window.prompt(t("lobby.share"), link);
     }
   };
 

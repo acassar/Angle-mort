@@ -19,6 +19,7 @@ export interface LobbyMessage {
   readonly status: RoomStatus;
   readonly players: readonly LobbyPlayer[];
   readonly roundSeconds: number;
+  readonly finalSeconds: number;
 }
 
 export interface ViewMessage {

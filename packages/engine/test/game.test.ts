@@ -228,9 +228,9 @@ describe("annonces", () => {
     announce(s, "p1", codeOf(s, "p1"));
     forfeitFinal(s, "p2");
     expect(s.status).toBe("ended");
-    expect(ranking(s).map((e) => [e.id, e.correct])).toEqual([
-      ["p1", 4],
-      ["p2", 0],
+    expect(ranking(s).map((e) => [e.id, e.correct, e.announced])).toEqual([
+      ["p1", 4, true],
+      ["p2", 0, false],
     ]);
   });
 

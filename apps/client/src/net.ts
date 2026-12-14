@@ -46,12 +46,15 @@ export function useConnection(): Connection {
   const client = useRef<Client | null>(null);
   const room = useRef<Room | null>(null);
   const noticeId = useRef(0);
+  const resuming = useRef(false);
   const [status, setStatus] = useState<Connection["status"]>("idle");
   const [me, setMe] = useState<string | null>(null);
   const [lobby, setLobby] = useState<LobbyMessage | null>(null);
   const [game, setGame] = useState<ViewMessage | null>(null);
   const [lastAnswer, setLastAnswer] = useState<Answer | null>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
+
+  const dismissNotice = useCallback((id: number) => setNotices((list) => list.filter((n) => n.id !== id)), []);
 
   const getClient = () => (client.current ??= new Client(serverUrl()));
 
@@ -101,7 +104,9 @@ export function useConnection(): Connection {
   // Reprise après un rechargement de page.
   useEffect(() => {
     const token = sessionStorage.getItem(TOKEN_KEY);
-    if (!token || room.current) return;
+    // Garde contre le double appel des effets (StrictMode) : une seule tentative de reprise.
+    if (!token || room.current || resuming.current) return;
+    resuming.current = true;
     setStatus("connecting");
     getClient()
       .reconnect(token)
@@ -109,6 +114,9 @@ export function useConnection(): Connection {
       .catch(() => {
         sessionStorage.removeItem(TOKEN_KEY);
         setStatus("idle");
+      })
+      .finally(() => {
+        resuming.current = false;
       });
   }, [attach]);
 
@@ -182,6 +190,6 @@ export function useConnection(): Connection {
       announce: (guess) => msg("announce", { guess }),
     },
     dismissAnswer: () => setLastAnswer(null),
-    dismissNotice: (id) => setNotices((list) => list.filter((n) => n.id !== id)),
+    dismissNotice,
   };
 }
