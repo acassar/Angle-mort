@@ -236,6 +236,7 @@ export class GameRoom extends Room {
     seat.client?.send("announceResult", result);
     this.broadcast("event", { type: "announce", playerId: seat.id, decoded: result.decoded, eliminated: result.eliminated });
     if (phaseBefore === "final" && game.status === "final") this.sendViews();
+    else if (phaseBefore !== "final" && game.status === "final") this.beginPhase();
     else this.afterChange();
   }
 
