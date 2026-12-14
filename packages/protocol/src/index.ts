@@ -8,6 +8,8 @@ export interface LobbyPlayer {
   readonly id: PlayerId;
   readonly name: string;
   readonly color: string;
+  /** Index dans la galerie d'avatars du client (0 à AVATAR_COUNT - 1). */
+  readonly avatar: number;
   readonly isBot: boolean;
   readonly botLevel: BotLevel | null;
   readonly connected: boolean;
@@ -37,7 +39,7 @@ export interface PublicEvent {
 }
 
 export interface ClientMessages {
-  profile: { name: string; color: string };
+  profile: { name?: string; color?: string; avatar?: number };
   addBot: { level: BotLevel };
   removeBot: { id: PlayerId };
   start: Record<string, never>;
@@ -57,3 +59,20 @@ export interface ServerMessages {
 
 export const MAX_SEATS = 8;
 export const NAME_MAX = 16;
+
+/** Nombre d'avatars proposés ; le client les dessine, le serveur ne connaît que l'index. */
+export const AVATAR_COUNT = 12;
+
+/** Couleurs de joueur autorisées (une par place). */
+export const PLAYER_COLORS = ["#5EEAD4", "#FBBF24", "#60A5FA", "#F472B6", "#A3E635", "#FB923C", "#22D3EE", "#C4B5FD"] as const;
+
+/** Options envoyées en rejoignant ou en créant un salon. */
+export interface JoinOptions {
+  name?: string;
+  avatar?: number;
+  color?: string;
+}
+
+export function isAvatar(v: unknown): v is number {
+  return typeof v === "number" && Number.isInteger(v) && v >= 0 && v < AVATAR_COUNT;
+}

@@ -1,8 +1,10 @@
 import { useState } from "react";
-import type { LobbyMessage } from "@angle-mort/protocol";
+import { PLAYER_COLORS, type LobbyMessage } from "@angle-mort/protocol";
 import { signalsPerFrequency } from "@angle-mort/engine";
 import { useI18n } from "../i18n";
 import { ICONS, Icon } from "./Icons";
+import { AVATARS, Avatar } from "./Avatar";
+import { Dialog } from "./Dialog";
 
 export function Lobby({
   lobby,
@@ -11,6 +13,7 @@ export function Lobby({
   onRemoveBot,
   onStart,
   onLeave,
+  onProfile,
 }: {
   lobby: LobbyMessage;
   me: string;
@@ -18,9 +21,12 @@ export function Lobby({
   onRemoveBot: (id: string) => void;
   onStart: () => void;
   onLeave: () => void;
+  onProfile: (p: { avatar?: number; color?: string }) => void;
 }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const mine = lobby.players.find((p) => p.id === me);
   const isHost = lobby.hostId === me;
   const n = lobby.players.length;
   const link = `${location.origin}/?salon=${lobby.code}`;
@@ -72,9 +78,16 @@ export function Lobby({
           <ul className="player-list">
             {lobby.players.map((p) => (
               <li key={p.id} className="player-row">
-                <span className="avatar" style={{ background: p.color }}>
-                  {p.name.slice(0, 2).toUpperCase()}
-                </span>
+                {p.id === me ? (
+                  <button type="button" className="avatar-btn" aria-label={t("lobby.editLook")} onClick={() => setPicking(true)}>
+                    <Avatar avatar={p.avatar} color={p.color} size={36} />
+                    <span className="avatar-edit" aria-hidden="true">
+                      <Icon d={ICONS.edit} size={10} />
+                    </span>
+                  </button>
+                ) : (
+                  <Avatar avatar={p.avatar} color={p.color} size={36} />
+                )}
                 <span className="grow">
                   <span className="player-name">
                     {p.name}
@@ -108,6 +121,46 @@ export function Lobby({
           <strong>{lobby.roundSeconds} s</strong>
         </div>
       </div>
+      {picking && mine && (
+        <Dialog title={t("look.title")} onClose={() => setPicking(false)}>
+          <div className="avatar-grid" role="radiogroup" aria-label={t("look.title")}>
+            {AVATARS.map((a) => (
+              <button
+                key={a}
+                type="button"
+                role="radio"
+                aria-checked={mine.avatar === a}
+                className={`avatar-choice${mine.avatar === a ? " is-on" : ""}`}
+                onClick={() => onProfile({ avatar: a })}
+              >
+                <Avatar avatar={a} color={mine.color} size={44} />
+              </button>
+            ))}
+          </div>
+          <div className="label-caps">{t("look.color")}</div>
+          <div className="color-row" role="radiogroup" aria-label={t("look.color")}>
+            {PLAYER_COLORS.map((c) => {
+              const taken = lobby.players.some((p) => p.id !== me && p.color === c);
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  role="radio"
+                  aria-checked={mine.color === c}
+                  aria-label={taken ? `${c} (${t("look.taken")})` : c}
+                  disabled={taken}
+                  className={`color-choice${mine.color === c ? " is-on" : ""}`}
+                  style={{ background: c }}
+                  onClick={() => onProfile({ color: c })}
+                />
+              );
+            })}
+          </div>
+          <button type="button" className="btn btn-primary" onClick={() => setPicking(false)}>
+            {t("look.done")}
+          </button>
+        </Dialog>
+      )}
       <footer className="footer">
         {isHost ? (
           <button type="button" className="btn btn-primary" disabled={n < 2} onClick={onStart}>

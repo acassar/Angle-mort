@@ -58,6 +58,13 @@ try {
   await guest.locator(".room-code").waitFor();
   await host.getByRole("button", { name: "+ Bot normal" }).click();
   await host.getByText("3 / 8").waitFor();
+  // L'invité choisit son avatar et sa couleur.
+  await guest.getByRole("button", { name: "Avatar ändern" }).click();
+  await guest.locator(".avatar-choice").nth(9).click();
+  await guest.locator(".color-choice:not(:disabled)").last().click();
+  await guest.locator(".avatar-choice.is-on").nth(0).waitFor();
+  await guest.screenshot({ path: `${SHOTS}2b-avatar.png` });
+  await guest.getByRole("button", { name: "Fertig" }).click();
   await host.screenshot({ path: `${SHOTS}2-salon.png` });
   await host.getByRole("button", { name: "Lancer la partie" }).click();
 

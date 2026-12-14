@@ -18,7 +18,10 @@ import {
 } from "@angle-mort/engine";
 import { roomCode } from "./code.js";
 import {
+  AVATAR_COUNT,
   MAX_SEATS,
+  PLAYER_COLORS,
+  isAvatar,
   NAME_MAX,
   type BotLevel,
   type LobbyMessage,
@@ -31,6 +34,7 @@ interface Seat {
   id: PlayerId;
   name: string;
   color: string;
+  avatar: number;
   bot: Bot | null;
   botLevel: BotLevel | null;
   client: Client | null;
@@ -46,7 +50,7 @@ export interface Timing {
   reconnectSeconds: number;
 }
 
-const COLORS = ["#5EEAD4", "#FBBF24", "#60A5FA", "#F472B6", "#A3E635", "#FB923C", "#22D3EE", "#C4B5FD"];
+const COLORS: readonly string[] = PLAYER_COLORS;
 const BOT_NAMES = ["Nova", "Orion", "Véga", "Lyra", "Atlas", "Iris", "Castor", "Pixel"];
 
 type Delayed = { clear(): void };
@@ -69,12 +73,12 @@ export class GameRoom extends Room {
     this.roomId = await uniqueRoomCode();
     this.autoDispose = true;
 
-    this.onMessage("profile", (client, msg: { name?: unknown; color?: unknown }) => {
+    this.onMessage("profile", (client, msg: { name?: unknown; color?: unknown; avatar?: unknown }) => {
       const seat = this.seatOf(client);
       if (!seat) return;
       if (typeof msg?.name === "string") seat.name = cleanName(msg.name) || seat.name;
-      const taken = this.seats.some((s) => s !== seat && s.color === msg?.color);
-      if (typeof msg?.color === "string" && COLORS.includes(msg.color) && !taken) seat.color = msg.color;
+      if (this.colorFree(msg?.color, seat)) seat.color = msg.color;
+      if (isAvatar(msg?.avatar)) seat.avatar = msg.avatar;
       this.sendLobby();
     });
     this.onMessage("addBot", (client, msg: { level?: unknown }) => {
@@ -86,6 +90,7 @@ export class GameRoom extends Room {
         id: `bot-${n}`,
         name: `Bot ${BOT_NAMES[n % BOT_NAMES.length]}`,
         color: this.freeColor(),
+        avatar: this.freeAvatar(),
         bot: new Bot(level, randomInt(2 ** 31)),
         botLevel: level,
         client: null,
@@ -128,12 +133,14 @@ export class GameRoom extends Room {
     return true;
   }
 
-  override onJoin(client: Client, options?: { name?: unknown }): void {
+  override onJoin(client: Client, options?: { name?: unknown; color?: unknown; avatar?: unknown }): void {
     // Revérifié ici : entre onAuth et onJoin, la partie a pu démarrer ou un bot a pu prendre la place.
     if (this.status !== "lobby") throw new Error("game_in_progress");
     if (this.seats.length >= MAX_SEATS) throw new Error("room_full");
     const name = (typeof options?.name === "string" && cleanName(options.name)) || `Joueur ${this.seats.length + 1}`;
-    this.seats.push({ id: client.sessionId, name, color: this.freeColor(), bot: null, botLevel: null, client, replaced: false });
+    const color = this.colorFree(options?.color) ? options.color : this.freeColor();
+    const avatar = isAvatar(options?.avatar) ? options.avatar : this.freeAvatar();
+    this.seats.push({ id: client.sessionId, name, color, avatar, bot: null, botLevel: null, client, replaced: false });
     this.hostId ??= client.sessionId;
     this.syncLock();
     this.sendLobby();
@@ -301,6 +308,18 @@ export class GameRoom extends Room {
     return client.sessionId === this.hostId;
   }
 
+  /** Couleur autorisée et libre (sa propre couleur compte comme libre). */
+  private colorFree(color: unknown, self?: Seat): color is string {
+    return typeof color === "string" && COLORS.includes(color) && !this.seats.some((s) => s !== self && s.color === color);
+  }
+
+  /** Avatar au hasard, de préférence pas encore porté dans le salon. */
+  private freeAvatar(): number {
+    const used = new Set(this.seats.map((s) => s.avatar));
+    const free = [...Array(AVATAR_COUNT).keys()].filter((a) => !used.has(a));
+    return free.length > 0 ? free[randomInt(free.length)]! : randomInt(AVATAR_COUNT);
+  }
+
   private freeColor(): string {
     const used = new Set(this.seats.map((s) => s.color));
     return COLORS.find((c) => !used.has(c)) ?? COLORS[0]!;
@@ -337,6 +356,7 @@ export class GameRoom extends Room {
       id: s.id,
       name: s.name,
       color: s.color,
+      avatar: s.avatar,
       isBot: s.bot !== null && !s.replaced,
       botLevel: s.replaced ? null : s.botLevel,
       connected: s.bot !== null || s.client !== null,
