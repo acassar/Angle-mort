@@ -1,0 +1,349 @@
+import { randomInt } from "node:crypto";
+import { Room, type Client } from "colyseus";
+import {
+  Bot,
+  GameError,
+  announce,
+  canAct,
+  createGame,
+  endRound,
+  forfeitFinal,
+  playerView,
+  ranking,
+  submitAction,
+  waitingFor,
+  type GameState,
+  type Guess,
+  type PlayerId,
+} from "@angle-mort/engine";
+import { roomCode } from "./code.js";
+import {
+  MAX_SEATS,
+  NAME_MAX,
+  type BotLevel,
+  type LobbyMessage,
+  type LobbyPlayer,
+  type RoomStatus,
+  type ViewMessage,
+} from "./protocol.js";
+
+interface Seat {
+  id: PlayerId;
+  name: string;
+  color: string;
+  bot: Bot | null;
+  botLevel: BotLevel | null;
+  client: Client | null;
+  /** Joueur humain parti en cours de partie : un bot joue à sa place. */
+  replaced: boolean;
+}
+
+export interface Timing {
+  roundMs: number;
+  finalMs: number;
+  botMinMs: number;
+  botMaxMs: number;
+  reconnectSeconds: number;
+}
+
+const COLORS = ["#5EEAD4", "#FBBF24", "#60A5FA", "#F472B6", "#A3E635", "#FB923C", "#22D3EE", "#C4B5FD"];
+const BOT_NAMES = ["Nova", "Orion", "Véga", "Lyra", "Atlas", "Iris", "Castor", "Pixel"];
+
+type Delayed = { clear(): void };
+
+export class GameRoom extends Room {
+  /** Réglages de temps ; les tests les raccourcissent. */
+  static timing: Timing = { roundMs: 30_000, finalMs: 30_000, botMinMs: 1_500, botMaxMs: 6_000, reconnectSeconds: 60 };
+
+  override maxClients = MAX_SEATS;
+  private seats: Seat[] = [];
+  private hostId: PlayerId | null = null;
+  private status: RoomStatus = "lobby";
+  private game: GameState | null = null;
+  private deadline: number | null = null;
+  private roundTimer: Delayed | null = null;
+  private botTimers: Delayed[] = [];
+  private botCounter = 0;
+
+  override onCreate(): void {
+    this.roomId = roomCode();
+    this.autoDispose = true;
+
+    this.onMessage("profile", (client, msg: { name?: unknown; color?: unknown }) => {
+      const seat = this.seatOf(client);
+      if (!seat) return;
+      if (typeof msg?.name === "string") seat.name = cleanName(msg.name) || seat.name;
+      if (typeof msg?.color === "string" && COLORS.includes(msg.color)) seat.color = msg.color;
+      this.sendLobby();
+    });
+    this.onMessage("addBot", (client, msg: { level?: unknown }) => {
+      if (!this.isHost(client) || this.status !== "lobby") return this.fail(client, "not_allowed");
+      if (this.seats.length >= MAX_SEATS) return this.fail(client, "room_full");
+      const level: BotLevel = msg?.level === "facile" ? "facile" : "normal";
+      const n = this.botCounter++;
+      this.seats.push({
+        id: `bot-${n}`,
+        name: `Bot ${BOT_NAMES[n % BOT_NAMES.length]}`,
+        color: this.freeColor(),
+        bot: new Bot(level, randomInt(2 ** 31)),
+        botLevel: level,
+        client: null,
+        replaced: false,
+      });
+      this.syncLock();
+      this.sendLobby();
+    });
+    this.onMessage("removeBot", (client, msg: { id?: unknown }) => {
+      if (!this.isHost(client) || this.status !== "lobby") return this.fail(client, "not_allowed");
+      this.seats = this.seats.filter((s) => !(s.bot && !s.replaced && s.id === msg?.id));
+      this.syncLock();
+      this.sendLobby();
+    });
+    this.onMessage("start", (client) => {
+      if (!this.isHost(client) || this.status !== "lobby") return this.fail(client, "not_allowed");
+      if (this.seats.length < 2) return this.fail(client, "not_enough_players");
+      this.startGame();
+    });
+    this.onMessage("backToLobby", (client) => {
+      if (!this.isHost(client) || this.status !== "ended") return this.fail(client, "not_allowed");
+      this.backToLobby();
+    });
+    this.onMessage("action", (client, msg: unknown) => {
+      const seat = this.seatOf(client);
+      if (!seat || !this.game) return this.fail(client, "not_playing");
+      this.guard(client, () => submitAction(this.game!, seat.id, msg as never));
+      this.afterChange();
+    });
+    this.onMessage("announce", (client, msg: { guess?: unknown }) => {
+      const seat = this.seatOf(client);
+      if (!seat || !this.game) return this.fail(client, "not_playing");
+      this.guard(client, () => this.doAnnounce(seat, msg?.guess as Guess));
+    });
+  }
+
+  override onAuth(): boolean {
+    // Les places se comptent bots compris, et on ne rejoint pas une partie en cours.
+    if (this.status !== "lobby") throw new Error("game_in_progress");
+    if (this.seats.length >= MAX_SEATS) throw new Error("room_full");
+    return true;
+  }
+
+  override onJoin(client: Client, options?: { name?: unknown }): void {
+    const name = (typeof options?.name === "string" && cleanName(options.name)) || `Joueur ${this.seats.length + 1}`;
+    this.seats.push({ id: client.sessionId, name, color: this.freeColor(), bot: null, botLevel: null, client, replaced: false });
+    this.hostId ??= client.sessionId;
+    this.syncLock();
+    this.sendLobby();
+  }
+
+  override async onDrop(client: Client): Promise<void> {
+    const seat = this.seatOf(client);
+    if (seat) seat.client = null;
+    this.sendLobby();
+    await this.allowReconnection(client, GameRoom.timing.reconnectSeconds);
+  }
+
+  override onReconnect(client: Client): void {
+    const seat = this.seats.find((s) => s.id === client.sessionId);
+    if (!seat) return;
+    seat.client = client;
+    this.sendLobby();
+    if (this.game) this.sendView(seat);
+  }
+
+  override onLeave(client: Client): void {
+    const seat = this.seats.find((s) => s.id === client.sessionId);
+    if (!seat) return;
+    seat.client = null;
+    if (this.status === "lobby") {
+      this.seats = this.seats.filter((s) => s !== seat);
+    } else if (!seat.bot) {
+      // Départ définitif en cours de partie : un bot « normal » reprend la place.
+      seat.bot = new Bot("normal", randomInt(2 ** 31));
+      seat.replaced = true;
+      if (this.status === "playing") this.scheduleBot(seat);
+    }
+    if (this.hostId === seat.id) this.hostId = this.seats.find((s) => s.client)?.id ?? null;
+    this.syncLock();
+    this.sendLobby();
+  }
+
+  override onDispose(): void {
+    this.clearTimers();
+  }
+
+  // --- Partie -------------------------------------------------------------
+
+  private startGame(): void {
+    this.game = createGame(
+      this.seats.map((s) => s.id),
+      randomInt(2 ** 31),
+    );
+    this.status = "playing";
+    this.syncLock();
+    this.sendLobby();
+    this.beginPhase();
+  }
+
+  /** Démarre le chrono de la manche (ou des annonces finales) et réveille les bots. */
+  private beginPhase(): void {
+    const game = this.game!;
+    this.clearTimers();
+    if (game.status === "ended") return this.finish();
+    const ms = game.status === "final" ? GameRoom.timing.finalMs : GameRoom.timing.roundMs;
+    this.deadline = Date.now() + ms;
+    this.roundTimer = this.clock.setTimeout(() => this.closePhase(), ms);
+    for (const seat of this.seats) if (seat.bot) this.scheduleBot(seat);
+    this.sendViews();
+  }
+
+  private closePhase(): void {
+    const game = this.game;
+    if (!game) return;
+    if (game.status === "playing") {
+      const answers = endRound(game);
+      for (const [id, answer] of answers) {
+        const seat = this.seats.find((s) => s.id === id);
+        seat?.client?.send("answer", answer);
+      }
+    } else if (game.status === "final") {
+      for (const p of game.players) forfeitFinal(game, p.id);
+    }
+    this.beginPhase();
+  }
+
+  /** Après une action : si plus personne n'est attendu, on clôt la manche sans attendre le chrono. */
+  private afterChange(): void {
+    const game = this.game;
+    if (!game) return;
+    if (game.status === "ended") return this.finish();
+    if (game.status === "playing" && waitingFor(game).length === 0) this.closePhase();
+    else this.sendViews();
+  }
+
+  private doAnnounce(seat: Seat, guess: Guess): void {
+    const game = this.game!;
+    const phaseBefore = game.status;
+    const result = announce(game, seat.id, guess);
+    seat.client?.send("announceResult", result);
+    this.broadcast("event", { type: "announce", playerId: seat.id, decoded: result.decoded, eliminated: result.eliminated });
+    if (phaseBefore === "final" && game.status === "final") this.sendViews();
+    else this.afterChange();
+  }
+
+  private scheduleBot(seat: Seat): void {
+    const { botMinMs, botMaxMs } = GameRoom.timing;
+    const delay = botMinMs + randomInt(Math.max(1, botMaxMs - botMinMs + 1));
+    const timer = this.clock.setTimeout(() => this.botTurn(seat), delay);
+    this.botTimers.push(timer);
+  }
+
+  private botTurn(seat: Seat): void {
+    const game = this.game;
+    if (!game || !seat.bot || game.status === "ended") return;
+    const decision = seat.bot.decide(playerView(game, seat.id));
+    try {
+      if (decision.guess) this.doAnnounce(seat, decision.guess);
+      else if (decision.action && canAct(game, seat.id) && !game.players.find((p) => p.id === seat.id)!.pendingAction) {
+        submitAction(game, seat.id, decision.action);
+        this.afterChange();
+      }
+    } catch (e) {
+      if (!(e instanceof GameError)) throw e;
+    }
+  }
+
+  private finish(): void {
+    this.clearTimers();
+    this.status = "ended";
+    this.deadline = null;
+    this.sendLobby();
+    this.sendViews();
+  }
+
+  private backToLobby(): void {
+    this.clearTimers();
+    this.game = null;
+    this.status = "lobby";
+    // Les joueurs partis pendant la partie libèrent leur place.
+    this.seats = this.seats.filter((s) => !s.replaced);
+    this.syncLock();
+    this.sendLobby();
+  }
+
+  // --- Utilitaires --------------------------------------------------------
+
+  private clearTimers(): void {
+    this.roundTimer?.clear();
+    this.roundTimer = null;
+    for (const t of this.botTimers) t.clear();
+    this.botTimers = [];
+  }
+
+  private seatOf(client: Client): Seat | undefined {
+    return this.seats.find((s) => s.client === client || (s.id === client.sessionId && !s.bot));
+  }
+
+  private isHost(client: Client): boolean {
+    return client.sessionId === this.hostId;
+  }
+
+  private freeColor(): string {
+    const used = new Set(this.seats.map((s) => s.color));
+    return COLORS.find((c) => !used.has(c)) ?? COLORS[0]!;
+  }
+
+  private syncLock(): void {
+    const full = this.seats.length >= MAX_SEATS;
+    if (this.status !== "lobby" || full) void this.lock();
+    else void this.unlock();
+  }
+
+  private guard(client: Client, fn: () => void): void {
+    try {
+      fn();
+    } catch (e) {
+      if (e instanceof GameError) this.fail(client, e.code);
+      else throw e;
+    }
+  }
+
+  private fail(client: Client, code: string): void {
+    client.send("error", { code });
+  }
+
+  private lobbyMessage(): LobbyMessage {
+    const players: LobbyPlayer[] = this.seats.map((s) => ({
+      id: s.id,
+      name: s.name,
+      color: s.color,
+      isBot: s.bot !== null && !s.replaced,
+      botLevel: s.replaced ? null : s.botLevel,
+      connected: s.bot !== null || s.client !== null,
+    }));
+    return { code: this.roomId, hostId: this.hostId, status: this.status, players, roundSeconds: GameRoom.timing.roundMs / 1000 };
+  }
+
+  private sendLobby(): void {
+    this.broadcast("lobby", this.lobbyMessage());
+  }
+
+  private sendView(seat: Seat): void {
+    const game = this.game;
+    if (!game || !seat.client) return;
+    const msg: ViewMessage = {
+      view: playerView(game, seat.id),
+      deadline: this.deadline,
+      ranking: game.status === "ended" ? ranking(game) : null,
+    };
+    seat.client.send("view", msg);
+  }
+
+  private sendViews(): void {
+    for (const seat of this.seats) this.sendView(seat);
+  }
+}
+
+function cleanName(raw: string): string {
+  return raw.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, NAME_MAX);
+}

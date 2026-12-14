@@ -6,6 +6,7 @@ import {
   createGame,
   defaultConfig,
   endRound,
+  forfeitFinal,
   getPlayer,
   playerView,
   possibleCodes,
@@ -219,6 +220,18 @@ describe("annonces", () => {
     const r = ranking(s);
     expect(r.find((e) => e.id === "p2")!.place).toBeLessThan(r.find((e) => e.id === "p1")!.place);
     expect(r.find((e) => e.id === "p1")!.correct).toBe(0);
+  });
+
+  it("clôt la phase finale quand les retardataires sont forfaits", () => {
+    const s = createGame(ids(2), 23);
+    while (s.status === "playing") endRound(s);
+    announce(s, "p1", codeOf(s, "p1"));
+    forfeitFinal(s, "p2");
+    expect(s.status).toBe("ended");
+    expect(ranking(s).map((e) => [e.id, e.correct])).toEqual([
+      ["p1", 4],
+      ["p2", 0],
+    ]);
   });
 
   it("donne la même place aux ex aequo", () => {

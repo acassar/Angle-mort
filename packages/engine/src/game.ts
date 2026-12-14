@@ -236,6 +236,15 @@ export function announce(state: GameState, id: PlayerId, guess: Guess): Announce
   return { correct, decoded, eliminated: p.eliminated, jammedThrough: p.jammedThrough };
 }
 
+/** Fin du temps des annonces finales : un joueur qui n'a pas annoncé marque 0 balise juste. */
+export function forfeitFinal(state: GameState, id: PlayerId): void {
+  const p = getPlayer(state, id);
+  if (state.status !== "final" || !p.finalPending) return;
+  p.finalPending = false;
+  p.finalCorrect = 0;
+  checkEnd(state);
+}
+
 function markDecoded(state: GameState, p: PlayerState): void {
   p.decodedAtRound = state.round;
   p.decodedRank = state.winners.length;

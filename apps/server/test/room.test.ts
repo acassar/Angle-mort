@@ -1,0 +1,217 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { boot, type ColyseusTestServer } from "@colyseus/testing";
+import type { Room as ClientRoom } from "@colyseus/sdk";
+import { createServer } from "../src/app.config.js";
+import { GameRoom } from "../src/GameRoom.js";
+import type { LobbyMessage, ViewMessage } from "../src/protocol.js";
+import type { GameState, Guess } from "@angle-mort/engine";
+
+let colyseus: ColyseusTestServer;
+
+beforeAll(async () => {
+  colyseus = await boot(createServer());
+});
+afterAll(async () => {
+  await colyseus.shutdown();
+});
+beforeEach(async () => {
+  GameRoom.timing = { roundMs: 2_000, finalMs: 2_000, botMinMs: 5, botMaxMs: 20, reconnectSeconds: 1 };
+  await colyseus.cleanup();
+});
+
+/** Enregistre les messages reçus et permet d'attendre le prochain qui vérifie une condition. */
+function recorder(room: ClientRoom) {
+  const log: { type: string; payload: any }[] = [];
+  const waiters: { type: string; pred: (p: any) => boolean; resolve: (p: any) => void; from: number }[] = [];
+  room.onMessage("*", (type, payload) => {
+    log.push({ type: String(type), payload });
+    for (const w of [...waiters]) {
+      if (w.type === type && w.pred(payload)) {
+        waiters.splice(waiters.indexOf(w), 1);
+        w.resolve(payload);
+      }
+    }
+  });
+  return {
+    log,
+    last<T = any>(type: string): T | undefined {
+      return [...log].reverse().find((m) => m.type === type)?.payload as T | undefined;
+    },
+    next<T = any>(type: string, pred: (p: T) => boolean = () => true, timeoutMs = 3_000): Promise<T> {
+      const found = log.find((m) => m.type === type && pred(m.payload));
+      if (found) return Promise.resolve(found.payload as T);
+      return new Promise<T>((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error(`pas de message ${type}`)), timeoutMs);
+        waiters.push({ type, pred: pred as (p: any) => boolean, from: log.length, resolve: (p) => (clearTimeout(t), resolve(p)) });
+      });
+    },
+    clear() {
+      log.length = 0;
+    },
+  };
+}
+
+async function hostRoom(name = "Adrien") {
+  const room = await colyseus.sdk.create("partie", { name });
+  const rec = recorder(room);
+  const lobby = await rec.next<LobbyMessage>("lobby");
+  return { room, rec, lobby };
+}
+
+async function joinRoom(code: string, name: string) {
+  const room = await colyseus.sdk.joinById(code, { name });
+  const rec = recorder(room);
+  await rec.next<LobbyMessage>("lobby", (l) => l.players.some((p) => p.id === room.sessionId));
+  return { room, rec };
+}
+
+const serverGame = (code: string) => (colyseus.getRoomById(code) as unknown as { game: GameState }).game;
+
+describe("salon", () => {
+  it("crée un salon avec un code court et l'hôte", async () => {
+    const { room, lobby } = await hostRoom();
+    expect(lobby.code).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
+    expect(room.roomId).toBe(lobby.code);
+    expect(lobby.hostId).toBe(room.sessionId);
+    expect(lobby.players[0]).toMatchObject({ name: "Adrien", isBot: false, connected: true });
+  });
+
+  it("accueille 8 places bots compris, puis refuse le 9e", async () => {
+    const { room, lobby, rec } = await hostRoom();
+    for (let i = 0; i < 3; i++) await joinRoom(lobby.code, `Ami ${i}`);
+    for (let i = 0; i < 4; i++) room.send("addBot", { level: "normal" });
+    const full = await rec.next<LobbyMessage>("lobby", (l) => l.players.length === 8);
+    expect(full.players.filter((p) => p.isBot)).toHaveLength(4);
+    await expect(colyseus.sdk.joinById(lobby.code, { name: "Neuf" })).rejects.toThrow();
+  });
+
+  it("réserve les commandes à l'hôte", async () => {
+    const { lobby } = await hostRoom();
+    const guest = await joinRoom(lobby.code, "Léa");
+    guest.room.send("start", {});
+    expect(await guest.rec.next("error")).toEqual({ code: "not_allowed" });
+  });
+
+  it("refuse de démarrer seul", async () => {
+    const { room, rec } = await hostRoom();
+    room.send("start", {});
+    expect(await rec.next("error")).toEqual({ code: "not_enough_players" });
+  });
+});
+
+describe("partie", () => {
+  it("n'envoie jamais à un joueur son propre code", async () => {
+    const host = await hostRoom();
+    const guest = await joinRoom(host.lobby.code, "Léa");
+    host.room.send("addBot", { level: "normal" });
+    await host.rec.next<LobbyMessage>("lobby", (l) => l.players.length === 3);
+    host.room.send("start", {});
+    const v1 = await host.rec.next<ViewMessage>("view");
+    const v2 = await guest.rec.next<ViewMessage>("view");
+    const game = serverGame(host.lobby.code);
+    for (const [view, id] of [
+      [v1, host.room.sessionId],
+      [v2, guest.room.sessionId],
+    ] as const) {
+      expect(view.view.players.find((p) => p.id === id)!.code).toBeNull();
+      expect(view.view.myBeacons.every((b) => b.n === null)).toBe(true);
+      const own = game.players.find((p) => p.id === id)!.code;
+      expect(JSON.stringify({ ...view.view, signals: [] })).not.toContain(own.join(","));
+      expect(view.deadline).toBeGreaterThan(Date.now());
+    }
+    const others = v1.view.players.filter((p) => p.id !== host.room.sessionId);
+    expect(others.every((p) => p.code?.length === 4)).toBe(true);
+  });
+
+  it("clôt la manche dès que tout le monde a joué et renvoie les réponses privées", async () => {
+    const host = await hostRoom();
+    const guest = await joinRoom(host.lobby.code, "Léa");
+    host.room.send("start", {});
+    const v = await host.rec.next<ViewMessage>("view");
+    const signal = v.view.radar[0]!;
+    host.room.send("action", { kind: "situer", signal });
+    guest.room.send("action", { kind: "echo", beacon: 0 });
+    const a1 = await host.rec.next("answer");
+    const a2 = await guest.rec.next("answer");
+    expect(a1).toMatchObject({ kind: "situer", signal });
+    expect(a2).toMatchObject({ kind: "echo", beacon: 0 });
+    await host.rec.next<ViewMessage>("view", (m) => m.view.round === 2);
+  });
+
+  it("avance au chrono quand personne ne joue", async () => {
+    GameRoom.timing.roundMs = 150;
+    const host = await hostRoom();
+    await joinRoom(host.lobby.code, "Léa");
+    host.room.send("start", {});
+    await host.rec.next<ViewMessage>("view", (m) => m.view.round === 3);
+  });
+
+  it("signale une action invalide par un code", async () => {
+    const host = await hostRoom();
+    await joinRoom(host.lobby.code, "Léa");
+    host.room.send("start", {});
+    await host.rec.next("view");
+    host.room.send("action", { kind: "situer", signal: 9999 });
+    expect(await host.rec.next("error")).toEqual({ code: "signal_not_on_radar" });
+  });
+
+  it("termine sur une annonce juste, publie l'événement et le classement", async () => {
+    const host = await hostRoom();
+    const guest = await joinRoom(host.lobby.code, "Léa");
+    host.room.send("start", {});
+    await host.rec.next("view");
+    const code = serverGame(host.lobby.code).players.find((p) => p.id === guest.room.sessionId)!.code;
+    guest.room.send("announce", { guess: [...code] as unknown as Guess });
+    expect(await guest.rec.next("announceResult")).toMatchObject({ correct: 4, decoded: true });
+    expect(await host.rec.next("event")).toMatchObject({ type: "announce", playerId: guest.room.sessionId, decoded: true });
+    const end = await host.rec.next<ViewMessage>("view", (m) => m.view.status === "ended");
+    expect(end.ranking![0]).toMatchObject({ id: guest.room.sessionId, place: 1 });
+    expect(end.view.myBeacons.every((b) => b.n !== null)).toBe(true);
+    host.room.send("backToLobby", {});
+    await host.rec.next<LobbyMessage>("lobby", (l) => l.status === "lobby");
+  });
+
+  it("joue une partie complète à 8 avec des bots", async () => {
+    GameRoom.timing.roundMs = 300;
+    GameRoom.timing.finalMs = 300;
+    const host = await hostRoom();
+    for (let i = 0; i < 7; i++) host.room.send("addBot", { level: i % 2 ? "facile" : "normal" });
+    await host.rec.next<LobbyMessage>("lobby", (l) => l.players.length === 8);
+    host.room.send("start", {});
+    const end = await host.rec.next<ViewMessage>("view", (m) => m.view.status === "ended", 15_000);
+    expect(end.ranking).toHaveLength(8);
+    expect(serverGame(host.lobby.code).config.signalsPerFrequency).toBe(18);
+  }, 20_000);
+
+  it("remplace par un bot un joueur parti en cours de partie", async () => {
+    const host = await hostRoom();
+    const guest = await joinRoom(host.lobby.code, "Léa");
+    host.room.send("start", {});
+    await host.rec.next("view");
+    const id = guest.room.sessionId;
+    await guest.room.leave(true);
+    const lobby = await host.rec.next<LobbyMessage>("lobby", (l) => l.players.some((p) => p.id === id && p.connected));
+    expect(lobby.players.find((p) => p.id === id)!.isBot).toBe(false);
+    // Le bot remplaçant joue : la manche se clôt sans attendre le chrono de 2 s.
+    host.room.send("action", { kind: "echo", beacon: 1 });
+    await host.rec.next<ViewMessage>("view", (m) => m.view.round === 2, 1_500);
+  });
+
+  it("garde la place pendant une coupure et renvoie la vue au retour", async () => {
+    GameRoom.timing.reconnectSeconds = 5;
+    const host = await hostRoom();
+    const guest = await joinRoom(host.lobby.code, "Léa");
+    host.room.send("start", {});
+    await guest.rec.next("view");
+    const token = guest.room.reconnectionToken;
+    const id = guest.room.sessionId;
+    // Coupure brutale (sans « consented »).
+    (guest.room as unknown as { connection: { close(code?: number): void } }).connection.close(4999);
+    await host.rec.next<LobbyMessage>("lobby", (l) => l.players.some((p) => p.id === id && !p.connected));
+    const back = await colyseus.sdk.reconnect(token);
+    const rec = recorder(back);
+    const v = await rec.next<ViewMessage>("view");
+    expect(back.sessionId).toBe(id);
+    expect(v.view.me).toBe(id);
+  });
+});
