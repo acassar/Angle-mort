@@ -1,4 +1,4 @@
-import { possibleCodes, type Code } from "./knowledge.js";
+import { candidatesByPosition, possibleCodes, type Code } from "./knowledge.js";
 import { createRng, randInt, type Rng } from "./rng.js";
 import type { Action, Guess } from "./types.js";
 import type { PlayerView } from "./view.js";
@@ -83,7 +83,10 @@ export class Bot {
   decide(view: PlayerView): BotDecision {
     const codes = possibleCodes(view);
     if (view.status === "final") {
-      return { action: null, guess: view.canAnnounce ? likeliestGuess(codes) : null };
+      if (!view.canAnnounce) return { action: null, guess: null };
+      // Repli si la déduction ne trouve rien : premier candidat de chaque position (ou 1).
+      const fallback = candidatesByPosition(view).map((l) => l[0] ?? 1) as unknown as Guess;
+      return { action: null, guess: likeliestGuess(codes) ?? fallback };
     }
     if (view.canAnnounce && codes.length === 1) return { action: null, guess: [...codes[0]!] as unknown as Guess };
     if (!view.canAct) return { action: null, guess: null };

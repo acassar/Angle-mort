@@ -26,8 +26,9 @@ function play(players: number, seed: number, config: GameConfig): Result {
       if (isOver()) break;
       const d = bots.get(id)!.decide(playerView(s, id));
       if (d.guess) {
+        const wasFinal = s.status === "final";
         const r = announce(s, id, d.guess);
-        if (r.decoded && firstDecode === null && s.status !== "final") firstDecode = s.round;
+        if (r.decoded && firstDecode === null && !wasFinal) firstDecode = s.round;
       } else if (d.action) submitAction(s, id, d.action);
     }
     if (s.status === "playing") endRound(s);

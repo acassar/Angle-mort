@@ -8,6 +8,7 @@ import {
   endRound,
   getPlayer,
   playerView,
+  possibleCodes,
   ranking,
   submitAction,
   waitingFor,
@@ -102,6 +103,8 @@ describe("actions", () => {
     expect(err(() => submitAction(s, "zz", { kind: "situer", signal: s.radar[0]! }))).toBe("unknown_player");
     expect(err(() => submitAction(s, "p1", { kind: "situer", signal: off }))).toBe("signal_not_on_radar");
     expect(err(() => submitAction(s, "p1", { kind: "echo", beacon: 4 }))).toBe("invalid_beacon");
+    expect(err(() => submitAction(s, "p1", { kind: "x", signal: s.radar[0]!, beacon: 0 } as never))).toBe("invalid_action");
+    expect(err(() => submitAction(s, "p1", { kind: "situer", signal: "3" } as never))).toBe("invalid_action");
     submitAction(s, "p1", { kind: "situer", signal: s.radar[0]! });
     expect(err(() => submitAction(s, "p1", { kind: "situer", signal: s.radar[0]! }))).toBe("already_acted");
     expect(waitingFor(s)).toEqual(["p2"]);
@@ -139,7 +142,7 @@ describe("annonces", () => {
   it("une annonce ratée brouille 2 manches, la 2e élimine", () => {
     const s = createGame(ids(2), 12);
     const code = codeOf(s, "p1");
-    const wrong = [code[0], code[1], code[2], 999] as unknown as Guess;
+    const wrong = [code[0], code[1], code[2], code[3] === 48 ? 47 : 48] as unknown as Guess;
     const r = announce(s, "p1", wrong);
     expect(r).toMatchObject({ correct: 3, decoded: false, eliminated: false, jammedThrough: 3 });
     expect(() => submitAction(s, "p1", { kind: "situer", signal: s.radar[0]! })).toThrow(GameError);
@@ -172,10 +175,12 @@ describe("annonces", () => {
     expect(s.round).toBe(20);
     const c1 = codeOf(s, "p1");
     const c2 = codeOf(s, "p2");
-    announce(s, "p1", [c1[0], c1[1], 0, 0]);
-    announce(s, "p2", [c2[0], c2[1], c2[2], 0]);
+    const miss = (n: number) => (n === 1 ? 2 : 1);
+    const c3 = codeOf(s, "p3");
+    announce(s, "p1", [c1[0], c1[1], miss(c1[2]), miss(c1[3])]);
+    announce(s, "p2", [c2[0], c2[1], c2[2], miss(c2[3])]);
     expect(s.status).toBe("final");
-    announce(s, "p3", [0, 0, 0, 0]);
+    announce(s, "p3", c3.map(miss) as unknown as Guess);
     expect(s.status).toBe("ended");
     expect(ranking(s).map((e) => [e.id, e.place])).toEqual([
       ["p2", 1],
@@ -184,10 +189,45 @@ describe("annonces", () => {
     ]);
   });
 
+  it("refuse les annonces mal formées", () => {
+    const s = createGame(ids(2), 20);
+    for (const bad of [null, "1234", [1, 2, 3], [1, 2, 3, 4.5], [0, 1, 2, 3], [1, 2, 3, 49]]) {
+      expect(() => announce(s, "p1", bad as never)).toThrow(GameError);
+    }
+    expect(getPlayer(s, "p1").misses).toBe(0);
+  });
+
+  it("en phase finale, laisse tout le monde annoncer même si le podium se remplit", () => {
+    const s = createGame(ids(2), 21);
+    while (s.status === "playing") endRound(s);
+    announce(s, "p2", codeOf(s, "p2"));
+    expect(s.status).toBe("final");
+    announce(s, "p1", [1, 2, 3, 4]);
+    expect(s.status).toBe("ended");
+    expect(ranking(s)[0]).toMatchObject({ id: "p2", place: 1 });
+  });
+
+  it("classe aux balises justes de l'annonce finale, pas d'une annonce ratée plus tôt", () => {
+    const s = createGame(ids(3), 22);
+    const c1 = codeOf(s, "p1");
+    const c2 = codeOf(s, "p2");
+    announce(s, "p1", [c1[0], c1[1], c1[2], c1[3] === 1 ? 2 : 1]);
+    while (s.status === "playing") endRound(s);
+    announce(s, "p1", [1, 1, 1, 1].map((x, i) => (c1[i] === x ? 2 : x)) as unknown as Guess);
+    announce(s, "p2", [c2[0], c2[1], 1 === c2[2] ? 2 : 1, 1 === c2[3] ? 2 : 1]);
+    announce(s, "p3", [1, 1, 1, 1]);
+    const r = ranking(s);
+    expect(r.find((e) => e.id === "p2")!.place).toBeLessThan(r.find((e) => e.id === "p1")!.place);
+    expect(r.find((e) => e.id === "p1")!.correct).toBe(0);
+  });
+
   it("donne la même place aux ex aequo", () => {
     const s = createGame(ids(3), 15);
     while (s.status === "playing") endRound(s);
-    for (const id of ids(3)) announce(s, id, [0, 0, 0, 0]);
+    for (const id of ids(3)) {
+      const c = codeOf(s, id);
+      announce(s, id, c.map((n) => (n === 1 ? 2 : 1)) as unknown as Guess);
+    }
     expect(ranking(s).map((e) => e.place)).toEqual([1, 1, 1]);
   });
 });
@@ -204,10 +244,11 @@ describe("vue joueur", () => {
     expect(v.myBeacons.map((b) => b.freq)).toEqual(own.map((n) => s.signals[n]!.freq));
   });
 
-  it("révèle tout en fin de partie", () => {
+  it("révèle tout en fin de partie, sans casser le carnet", () => {
     const s = createGame(ids(2), 17);
     announce(s, "p1", codeOf(s, "p1"));
     const v = playerView(s, "p2");
     expect(v.myBeacons.map((b) => b.n)).toEqual([...getPlayer(s, "p2").code]);
+    expect(possibleCodes(v).map((c) => c.join(","))).toContain(getPlayer(s, "p2").code.join(","));
   });
 });

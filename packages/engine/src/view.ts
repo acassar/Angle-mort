@@ -25,6 +25,7 @@ export interface PlayerView {
   readonly config: GameConfig;
   readonly status: GameStatus;
   readonly round: number;
+  /** Table publique des signaux, indexée par numéro (index 0 à ignorer). */
   readonly signals: readonly Signal[];
   readonly radar: readonly number[];
   readonly archives: readonly number[];

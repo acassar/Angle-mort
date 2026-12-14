@@ -5,7 +5,7 @@ Des humains mettront plus de manches ; ce qui compte ici, c'est que la durée re
 
 | Paquet | Joueurs | Signaux | 1er décodage (médiane) | 1er décodage (10e – 90e centile) | Manches jouées (médiane) | Parties allant aux annonces finales |
 | --- | --- | --- | --- | --- | --- | --- |
-| adapté | 2 | 48 | 8 | 6 – 12 | 8 | 3 % |
+| adapté | 2 | 48 | 8 | 6 – 11 | 8 | 3 % |
 | adapté | 3 | 48 | 7 | 5 – 9 | 7 | 0 % |
 | adapté | 4 | 48 | 6 | 5 – 8 | 6 | 0 % |
 | adapté | 5 | 60 | 7 | 5 – 9 | 10 | 4 % |

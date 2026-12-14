@@ -43,7 +43,10 @@ export interface PlayerState {
   decodedRank: number | null;
   /** Meilleur nombre de balises justes lors d'une annonce (pour le classement final). */
   bestCorrect: number;
-  finalGuessDone: boolean;
+  /** Doit encore faire son annonce finale (fixé à l'entrée en phase finale). */
+  finalPending: boolean;
+  /** Balises justes lors de l'annonce finale, null si aucune. */
+  finalCorrect: number | null;
   pendingAction: Action | null;
   answers: Answer[];
 }
@@ -51,7 +54,7 @@ export interface PlayerState {
 export interface GameState {
   readonly seed: number;
   readonly config: GameConfig;
-  /** Tous les signaux, indexés par numéro (index 0 inutilisé). */
+  /** Table publique des signaux, indexée par numéro. L'index 0 est un bouche-trou à ignorer. */
   readonly signals: readonly Signal[];
   readonly players: PlayerState[];
   pile: number[];

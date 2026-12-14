@@ -1,4 +1,4 @@
-import { defaultConfig } from "./config.js";
+import { MAX_PLAYERS, MIN_PLAYERS, defaultConfig } from "./config.js";
 import { GameError } from "./errors.js";
 import { createRng, randInt, shuffle } from "./rng.js";
 import {
@@ -24,6 +24,10 @@ export function createGame(playerIds: readonly PlayerId[], seed: number, config?
     throw new RangeError("Identifiants de joueurs en double");
   }
   const cfg = config ?? defaultConfig(playerIds.length);
+  if (playerIds.length < MIN_PLAYERS || playerIds.length > MAX_PLAYERS || playerIds.length > cfg.signalsPerFrequency) {
+    throw new RangeError(`Nombre de joueurs invalide pour ce paquet : ${playerIds.length}`);
+  }
+  if (cfg.radarStart < 0 || cfg.radarStart > cfg.radarMax) throw new RangeError("radarStart invalide");
   const rng = createRng(seed);
   const total = cfg.signalsPerFrequency * FREQUENCIES.length;
 
@@ -53,7 +57,8 @@ export function createGame(playerIds: readonly PlayerId[], seed: number, config?
       decodedAtRound: null,
       decodedRank: null,
       bestCorrect: 0,
-      finalGuessDone: false,
+      finalPending: false,
+      finalCorrect: null,
       pendingAction: null,
       answers: [],
     };
@@ -101,7 +106,7 @@ export function canAnnounce(state: GameState, id: PlayerId): boolean {
   const p = getPlayer(state, id);
   if (!isContender(p)) return false;
   if (state.status === "playing") return !isJammed(state, p);
-  if (state.status === "final") return !p.finalGuessDone;
+  if (state.status === "final") return p.finalPending;
   return false;
 }
 
@@ -116,6 +121,7 @@ export function submitAction(state: GameState, id: PlayerId, action: Action): vo
   if (state.status !== "playing") throw new GameError("not_playing", "La partie n'est pas en cours");
   if (!canAct(state, id)) throw new GameError("cannot_act", "Ce joueur ne peut pas agir cette manche");
   if (p.pendingAction) throw new GameError("already_acted", "Action déjà choisie pour cette manche");
+  if (!isAction(action)) throw new GameError("invalid_action", "Action inconnue ou mal formée");
   if (action.kind !== "echo" && !state.radar.includes(action.signal)) {
     throw new GameError("signal_not_on_radar", `Le signal ${action.signal} n'est pas sur le radar`);
   }
@@ -124,6 +130,22 @@ export function submitAction(state: GameState, id: PlayerId, action: Action): vo
   }
   if (action.kind === "echo" && p.echoLeft <= 0) throw new GameError("no_echo_left", "Plus d'Écho disponible");
   p.pendingAction = action;
+}
+
+function isAction(a: unknown): a is Action {
+  if (typeof a !== "object" || a === null) return false;
+  const o = a as Record<string, unknown>;
+  const int = (v: unknown) => typeof v === "number" && Number.isInteger(v);
+  switch (o.kind) {
+    case "situer":
+      return int(o.signal);
+    case "comparer":
+      return int(o.signal) && int(o.beacon);
+    case "echo":
+      return int(o.beacon);
+    default:
+      return false;
+  }
 }
 
 export function answerFor(state: GameState, p: PlayerState, action: Action): Answer {
@@ -173,7 +195,10 @@ function startRound(state: GameState): void {
 
 function enterFinal(state: GameState): void {
   state.status = "final";
-  for (const p of state.players) p.pendingAction = null;
+  for (const p of state.players) {
+    p.pendingAction = null;
+    p.finalPending = isContender(p);
+  }
   checkEnd(state);
 }
 
@@ -187,15 +212,17 @@ export interface AnnounceResult {
 export function announce(state: GameState, id: PlayerId, guess: Guess): AnnounceResult {
   const p = getPlayer(state, id);
   if (!canAnnounce(state, id)) throw new GameError("cannot_announce", "Annonce impossible pour ce joueur");
-  if (guess.length !== 4 || guess.some((n) => !Number.isInteger(n))) {
-    throw new GameError("invalid_guess", "Une annonce contient 4 numéros entiers");
+  const total = state.signals.length - 1;
+  if (!Array.isArray(guess) || guess.length !== 4 || guess.some((n) => !Number.isInteger(n) || n < 1 || n > total)) {
+    throw new GameError("invalid_guess", `Une annonce contient 4 numéros entiers de 1 à ${total}`);
   }
   const correct = guess.filter((n, i) => n === p.code[i]).length;
   p.bestCorrect = Math.max(p.bestCorrect, correct);
   const decoded = correct === 4;
 
   if (state.status === "final") {
-    p.finalGuessDone = true;
+    p.finalPending = false;
+    p.finalCorrect = correct;
     if (decoded) markDecoded(state, p);
   } else if (decoded) {
     markDecoded(state, p);
@@ -217,28 +244,33 @@ function markDecoded(state: GameState, p: PlayerState): void {
 }
 
 function checkEnd(state: GameState): void {
-  if (state.status === "ended") return;
-  const contenders = state.players.filter(isContender);
-  if (state.winners.length >= state.config.podiumSize || contenders.length === 0) {
-    state.status = "ended";
-    return;
+  if (state.status === "playing") {
+    const podiumFull = state.winners.length >= state.config.podiumSize;
+    if (podiumFull || !state.players.some(isContender)) state.status = "ended";
+  } else if (state.status === "final") {
+    // En phase finale, tout le monde annonce avant de clore, même si le podium se remplit.
+    if (!state.players.some((p) => p.finalPending)) state.status = "ended";
   }
-  if (state.status === "final" && contenders.every((p) => p.finalGuessDone)) state.status = "ended";
 }
 
 export interface RankingEntry {
   readonly id: PlayerId;
   readonly place: number;
   readonly decodedAtRound: number | null;
-  readonly bestCorrect: number;
+  readonly correct: number;
   readonly eliminated: boolean;
+}
+
+/** Balises justes retenues pour le classement : l'annonce finale si elle a eu lieu, sinon la meilleure annonce. */
+export function correctForRanking(p: PlayerState): number {
+  return p.finalCorrect ?? p.bestCorrect;
 }
 
 /** Classement : décodeurs dans l'ordre d'arrivée, puis balises justes, éliminés en dernier. */
 export function ranking(state: GameState): RankingEntry[] {
   const key = (p: PlayerState): [number, number] => {
     if (p.decodedRank !== null) return [0, p.decodedRank];
-    return [p.eliminated ? 2 : 1, -p.bestCorrect];
+    return [p.eliminated ? 2 : 1, -correctForRanking(p)];
   };
   const sorted = [...state.players].sort((a, b) => {
     const [ga, va] = key(a);
@@ -250,7 +282,7 @@ export function ranking(state: GameState): RankingEntry[] {
     const prev = sorted[i - 1];
     const tied = prev !== undefined && key(prev)[0] === key(p)[0] && key(prev)[1] === key(p)[1] && key(p)[0] !== 0;
     const place = tied ? result[i - 1]!.place : i + 1;
-    result.push({ id: p.id, place, decodedAtRound: p.decodedAtRound, bestCorrect: p.bestCorrect, eliminated: p.eliminated });
+    result.push({ id: p.id, place, decodedAtRound: p.decodedAtRound, correct: correctForRanking(p), eliminated: p.eliminated });
   });
   return result;
 }

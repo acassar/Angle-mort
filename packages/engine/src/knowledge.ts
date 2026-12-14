@@ -6,7 +6,10 @@ export type Code = readonly [number, number, number, number];
 /** Numéros visibles par le joueur : codes adverses, radar et archives. */
 export function visibleNumbers(view: PlayerView): Set<number> {
   const seen = new Set<number>([...view.radar, ...view.archives]);
-  for (const p of view.players) for (const n of p.code ?? []) seen.add(n);
+  for (const p of view.players) {
+    if (p.id === view.me) continue;
+    for (const n of p.code ?? []) seen.add(n);
+  }
   return seen;
 }
 

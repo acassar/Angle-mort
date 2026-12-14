@@ -4,6 +4,7 @@ export type GameErrorCode =
   | "cannot_act"
   | "already_acted"
   | "signal_not_on_radar"
+  | "invalid_action"
   | "invalid_beacon"
   | "no_echo_left"
   | "cannot_announce"

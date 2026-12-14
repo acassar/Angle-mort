@@ -25,6 +25,6 @@ Jeu de déduction en temps réel pour 2 à 8 joueurs. Chacun voit le code des au
 - Possible à tout moment : le joueur donne ses 4 numéros. La première annonce juste gagne.
 - Ratée : l'app dit combien de numéros sont justes ; le joueur est brouillé (ni action ni annonce) pour le reste de la manche et les 2 suivantes. Un 2e échec l'élimine.
 - À partir de 5 joueurs, la partie continue jusqu'à 3 décodeurs (podium).
-- Après 20 manches, ou si la pioche est vide : chaque joueur encore en course fait une annonce finale. Classement : décodeurs dans l'ordre, puis nombre de balises justes, éliminés en dernier.
+- Après 20 manches, ou si la pioche est vide : chaque joueur encore en course fait une annonce finale, et la partie se termine quand tous ont annoncé. Classement : décodeurs dans l'ordre, puis nombre de balises justes de l'annonce finale, éliminés en dernier.
 
 L'équilibrage est vérifié par simulation : voir [equilibrage.md](equilibrage.md).
