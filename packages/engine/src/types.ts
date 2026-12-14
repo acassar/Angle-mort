@@ -47,6 +47,8 @@ export interface PlayerState {
   finalPending: boolean;
   /** Balises justes lors de l'annonce finale, null si aucune. */
   finalCorrect: number | null;
+  /** Nombre d'annonces faites (0 = n'a jamais annoncé). */
+  announceCount: number;
   pendingAction: Action | null;
   answers: Answer[];
 }

@@ -1,0 +1,195 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Client, type Room } from "@colyseus/sdk";
+import type { Action, AnnounceResult, Answer, Guess } from "@angle-mort/engine";
+import type { BotLevel, LobbyMessage, PublicEvent, ViewMessage } from "@angle-mort/protocol";
+
+const TOKEN_KEY = "angle-mort:reconnect";
+
+export function serverUrl(): string {
+  const fromEnv = import.meta.env.VITE_SERVER_URL as string | undefined;
+  if (fromEnv) return fromEnv;
+  // En dev, le serveur tourne à côté sur le port 2567 ; en production, même origine.
+  if (import.meta.env.DEV) return `${location.protocol}//${location.hostname}:2567`;
+  return location.origin;
+}
+
+export type NoticeBody =
+  | { kind: "error"; code: string }
+  | { kind: "event"; event: PublicEvent }
+  | { kind: "result"; result: AnnounceResult };
+export type Notice = NoticeBody & { id: number };
+
+export interface Connection {
+  status: "idle" | "connecting" | "connected" | "reconnecting";
+  me: string | null;
+  lobby: LobbyMessage | null;
+  game: ViewMessage | null;
+  lastAnswer: Answer | null;
+  notices: Notice[];
+  create: (name: string) => Promise<void>;
+  join: (code: string, name: string) => Promise<void>;
+  leave: () => void;
+  send: {
+    profile: (name: string, color: string) => void;
+    addBot: (level: BotLevel) => void;
+    removeBot: (id: string) => void;
+    start: () => void;
+    backToLobby: () => void;
+    action: (a: Action) => void;
+    announce: (guess: Guess) => void;
+  };
+  dismissAnswer: () => void;
+  dismissNotice: (id: number) => void;
+}
+
+export function useConnection(): Connection {
+  const client = useRef<Client | null>(null);
+  const room = useRef<Room | null>(null);
+  const noticeId = useRef(0);
+  const resuming = useRef(false);
+  const [status, setStatus] = useState<Connection["status"]>("idle");
+  const [me, setMe] = useState<string | null>(null);
+  const [lobby, setLobby] = useState<LobbyMessage | null>(null);
+  const [game, setGame] = useState<ViewMessage | null>(null);
+  const [lastAnswer, setLastAnswer] = useState<Answer | null>(null);
+  const [notices, setNotices] = useState<Notice[]>([]);
+
+  const dismissNotice = useCallback((id: number) => setNotices((list) => list.filter((n) => n.id !== id)), []);
+
+  const getClient = () => (client.current ??= new Client(serverUrl()));
+
+  const push = useCallback((n: NoticeBody) => {
+    const id = ++noticeId.current;
+    setNotices((list) => [...list.slice(-3), { ...n, id }]);
+  }, []);
+
+  const attach = useCallback(
+    (r: Room) => {
+      room.current = r;
+      setMe(r.sessionId);
+      setStatus("connected");
+      sessionStorage.setItem(TOKEN_KEY, r.reconnectionToken);
+      r.onMessage("lobby", (m: LobbyMessage) => {
+        setLobby(m);
+        if (m.status === "lobby") {
+          setGame(null);
+          setLastAnswer(null);
+        }
+      });
+      r.onMessage("view", (m: ViewMessage) => setGame(m));
+      r.onMessage("answer", (a: Answer) => setLastAnswer(a));
+      r.onMessage("announceResult", (result: AnnounceResult) => {
+        if (!result.decoded) push({ kind: "result", result });
+      });
+      r.onMessage("event", (event: PublicEvent) => push({ kind: "event", event }));
+      r.onMessage("error", (e: { code: string }) => push({ kind: "error", code: e.code }));
+      r.onLeave(() => {
+        if (room.current === r) {
+          room.current = null;
+          setStatus("idle");
+          setLobby(null);
+          setGame(null);
+        }
+      });
+      // Mises à jour du jeton après une reconnexion automatique.
+      r.onReconnect?.(() => {
+        sessionStorage.setItem(TOKEN_KEY, r.reconnectionToken);
+        setStatus("connected");
+      });
+      r.onDrop?.(() => setStatus("reconnecting"));
+    },
+    [push],
+  );
+
+  // Reprise après un rechargement de page.
+  useEffect(() => {
+    const token = sessionStorage.getItem(TOKEN_KEY);
+    // Garde contre le double appel des effets (StrictMode) : une seule tentative de reprise.
+    if (!token || room.current || resuming.current) return;
+    resuming.current = true;
+    setStatus("connecting");
+    getClient()
+      .reconnect(token)
+      .then(attach)
+      .catch(() => {
+        sessionStorage.removeItem(TOKEN_KEY);
+        setStatus("idle");
+      })
+      .finally(() => {
+        resuming.current = false;
+      });
+  }, [attach]);
+
+  const fail = (e: unknown) => {
+    setStatus("idle");
+    const msg = e instanceof Error ? e.message : String(e);
+    const code = /full/.test(msg)
+      ? "room_full"
+      : /in_progress|locked/.test(msg)
+        ? "game_in_progress"
+        : /not found|invalid|no rooms/i.test(msg)
+          ? "not_found"
+          : "connection";
+    push({ kind: "error", code });
+  };
+
+  const create = useCallback(
+    async (name: string) => {
+      setStatus("connecting");
+      try {
+        attach(await getClient().create("partie", { name }));
+      } catch (e) {
+        fail(e);
+      }
+    },
+    [attach],
+  );
+
+  const join = useCallback(
+    async (code: string, name: string) => {
+      setStatus("connecting");
+      try {
+        attach(await getClient().joinById(code, { name }));
+      } catch (e) {
+        fail(e);
+      }
+    },
+    [attach],
+  );
+
+  const leave = useCallback(() => {
+    sessionStorage.removeItem(TOKEN_KEY);
+    const r = room.current;
+    room.current = null;
+    void r?.leave(true);
+    setStatus("idle");
+    setLobby(null);
+    setGame(null);
+    setLastAnswer(null);
+  }, []);
+
+  const msg = (type: string, payload: unknown = {}) => room.current?.send(type, payload);
+
+  return {
+    status,
+    me,
+    lobby,
+    game,
+    lastAnswer,
+    notices,
+    create,
+    join,
+    leave,
+    send: {
+      profile: (name, color) => msg("profile", { name, color }),
+      addBot: (level) => msg("addBot", { level }),
+      removeBot: (id) => msg("removeBot", { id }),
+      start: () => msg("start"),
+      backToLobby: () => msg("backToLobby"),
+      action: (a) => msg("action", a),
+      announce: (guess) => msg("announce", { guess }),
+    },
+    dismissAnswer: () => setLastAnswer(null),
+    dismissNotice,
+  };
+}

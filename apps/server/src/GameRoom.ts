@@ -25,7 +25,7 @@ import {
   type LobbyPlayer,
   type RoomStatus,
   type ViewMessage,
-} from "./protocol.js";
+} from "@angle-mort/protocol";
 
 interface Seat {
   id: PlayerId;
@@ -341,7 +341,7 @@ export class GameRoom extends Room {
       botLevel: s.replaced ? null : s.botLevel,
       connected: s.bot !== null || s.client !== null,
     }));
-    return { code: this.roomId, hostId: this.hostId, status: this.status, players, roundSeconds: GameRoom.timing.roundMs / 1000 };
+    return { code: this.roomId, hostId: this.hostId, status: this.status, players, roundSeconds: GameRoom.timing.roundMs / 1000, finalSeconds: GameRoom.timing.finalMs / 1000 };
   }
 
   private sendLobby(): void {

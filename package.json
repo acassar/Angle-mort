@@ -3,8 +3,11 @@
   "private": true,
   "packageManager": "pnpm@10.28.0",
   "scripts": {
+    "dev": "pnpm --parallel --filter @angle-mort/server --filter @angle-mort/client dev",
+    "build": "pnpm --filter @angle-mort/client build",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
-    "simulate": "pnpm --filter @angle-mort/engine simulate"
+    "simulate": "pnpm --filter @angle-mort/engine simulate",
+    "e2e": "pnpm --filter @angle-mort/client e2e"
   }
 }
