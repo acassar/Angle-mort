@@ -1,4 +1,4 @@
-import { defineRoom, defineServer } from "colyseus";
+import { defineRoom, defineServer } from "@colyseus/core";
 import { GameRoom } from "./GameRoom.js";
 
 export function createServer() {

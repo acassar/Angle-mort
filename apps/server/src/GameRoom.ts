@@ -1,5 +1,5 @@
 import { randomInt } from "node:crypto";
-import { Room, matchMaker, type Client } from "colyseus";
+import { Room, matchMaker, type Client } from "@colyseus/core";
 import {
   Bot,
   GameError,
