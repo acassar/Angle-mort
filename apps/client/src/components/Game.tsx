@@ -10,6 +10,7 @@ import { HiddenTile, Tile } from "./Tiles";
 import { NotebookPanel, rangeLabel } from "./Notebook";
 import { DecodeDialog } from "./Decode";
 import { Results } from "./Results";
+import { Coach, TUTO_KEY } from "./Coach";
 
 function useNow(active: boolean) {
   const [now, setNow] = useState(Date.now());
@@ -51,6 +52,7 @@ export function Game({
   const [signal, setSignal] = useState<number | null>(null);
   const [beacon, setBeacon] = useState<number | null>(null);
   const [panel, setPanel] = useState<"none" | "notebook" | "decode" | "menu">("none");
+  const [tour, setTour] = useState(() => !localStorage.getItem(TUTO_KEY));
   const now = useNow(view.status !== "ended");
   const names = useMemo(() => new Map(lobby.players.map((p) => [p.id, p])), [lobby]);
   const nb = useMemo(() => notebook(view), [view]);
@@ -220,7 +222,7 @@ export function Game({
                 </button>
               </div>
             )}
-            <button type="button" className="btn btn-warn" disabled={!view.canAnnounce} onClick={() => setPanel("decode")}>
+            <button type="button" className="btn btn-warn decode-btn" disabled={!view.canAnnounce} onClick={() => setPanel("decode")}>
               {t("game.decode")}
             </button>
           </footer>
@@ -252,6 +254,16 @@ export function Game({
       )}
       {panel === "menu" && (
         <Dialog title={t("game.menuLeave")} onClose={() => setPanel("none")}>
+          <button
+            type="button"
+            className="btn btn-soft"
+            onClick={() => {
+              setPanel("none");
+              setTour(true);
+            }}
+          >
+            {t("tuto.replay")}
+          </button>
           <button type="button" className="btn btn-warn" onClick={onLeave}>
             {t("lobby.leave")}
           </button>
@@ -260,7 +272,8 @@ export function Game({
           </button>
         </Dialog>
       )}
-      {lastAnswer && panel === "none" && <AnswerSheet answer={lastAnswer} view={view} onClose={onDismissAnswer} />}
+      {tour && panel === "none" && <Coach onDone={() => setTour(false)} />}
+      {lastAnswer && panel === "none" && !tour && <AnswerSheet answer={lastAnswer} view={view} onClose={onDismissAnswer} />}
     </main>
   );
 }

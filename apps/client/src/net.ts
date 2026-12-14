@@ -77,11 +77,17 @@ export function useConnection(): Connection {
         }
       });
       r.onMessage("view", (m: ViewMessage) => setGame(m));
-      r.onMessage("answer", (a: Answer) => setLastAnswer(a));
+      r.onMessage("answer", (a: Answer) => {
+        setLastAnswer(a);
+        navigator.vibrate?.(30);
+      });
       r.onMessage("announceResult", (result: AnnounceResult) => {
         if (!result.decoded) push({ kind: "result", result });
       });
-      r.onMessage("event", (event: PublicEvent) => push({ kind: "event", event }));
+      r.onMessage("event", (event: PublicEvent) => {
+        if (event.decoded) navigator.vibrate?.([40, 60, 40]);
+        push({ kind: "event", event });
+      });
       r.onMessage("error", (e: { code: string }) => push({ kind: "error", code: e.code }));
       r.onLeave(() => {
         if (room.current === r) {

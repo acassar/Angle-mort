@@ -61,6 +61,15 @@ try {
   await host.screenshot({ path: `${SHOTS}2-salon.png` });
   await host.getByRole("button", { name: "Lancer la partie" }).click();
 
+  // Visite guidée : l'hôte la parcourt, l'invité la passe.
+  await host.locator(".coach").waitFor();
+  await host.screenshot({ path: `${SHOTS}3a-visite.png` });
+  for (let i = 0; i < 5; i++) await host.getByRole("button", { name: "Suivant" }).click();
+  await host.getByRole("button", { name: "C'est parti" }).click();
+  await guest.getByRole("button", { name: "Überspringen" }).click();
+  await host.locator(".coach").waitFor({ state: "detached" });
+  await guest.locator(".coach").waitFor({ state: "detached" });
+
   await host.locator(".radar-tiles .tile").first().waitFor();
   await host.screenshot({ path: `${SHOTS}3-partie-mobile.png` });
   await guest.locator(".radar-tiles .tile").first().waitFor();
