@@ -92,6 +92,23 @@ describe("salon", () => {
     expect(await guest.rec.next("error")).toEqual({ code: "not_allowed" });
   });
 
+  it("refuse une couleur déjà prise", async () => {
+    const host = await hostRoom();
+    const guest = await joinRoom(host.lobby.code, "Léa");
+    const hostColor = host.lobby.players[0]!.color;
+    guest.room.send("profile", { name: "Léa B", color: hostColor });
+    const l = await guest.rec.next<LobbyMessage>("lobby", (m) => m.players.some((p) => p.name === "Léa B"));
+    expect(l.players.find((p) => p.id === guest.room.sessionId)!.color).not.toBe(hostColor);
+  });
+
+  it("transmet le rôle d'hôte quand l'hôte part", async () => {
+    const host = await hostRoom();
+    const guest = await joinRoom(host.lobby.code, "Léa");
+    await host.room.leave(true);
+    const l = await guest.rec.next<LobbyMessage>("lobby", (m) => m.players.length === 1);
+    expect(l.hostId).toBe(guest.room.sessionId);
+  });
+
   it("refuse de démarrer seul", async () => {
     const { room, rec } = await hostRoom();
     room.send("start", {});

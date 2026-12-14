@@ -1,5 +1,5 @@
 import { randomInt } from "node:crypto";
-import { Room, type Client } from "colyseus";
+import { Room, matchMaker, type Client } from "colyseus";
 import {
   Bot,
   GameError,
@@ -65,15 +65,16 @@ export class GameRoom extends Room {
   private botTimers: Delayed[] = [];
   private botCounter = 0;
 
-  override onCreate(): void {
-    this.roomId = roomCode();
+  override async onCreate(): Promise<void> {
+    this.roomId = await uniqueRoomCode();
     this.autoDispose = true;
 
     this.onMessage("profile", (client, msg: { name?: unknown; color?: unknown }) => {
       const seat = this.seatOf(client);
       if (!seat) return;
       if (typeof msg?.name === "string") seat.name = cleanName(msg.name) || seat.name;
-      if (typeof msg?.color === "string" && COLORS.includes(msg.color)) seat.color = msg.color;
+      const taken = this.seats.some((s) => s !== seat && s.color === msg?.color);
+      if (typeof msg?.color === "string" && COLORS.includes(msg.color) && !taken) seat.color = msg.color;
       this.sendLobby();
     });
     this.onMessage("addBot", (client, msg: { level?: unknown }) => {
@@ -111,8 +112,7 @@ export class GameRoom extends Room {
     this.onMessage("action", (client, msg: unknown) => {
       const seat = this.seatOf(client);
       if (!seat || !this.game) return this.fail(client, "not_playing");
-      this.guard(client, () => submitAction(this.game!, seat.id, msg as never));
-      this.afterChange();
+      if (this.guard(client, () => submitAction(this.game!, seat.id, msg as never))) this.afterChange();
     });
     this.onMessage("announce", (client, msg: { guess?: unknown }) => {
       const seat = this.seatOf(client);
@@ -129,6 +129,9 @@ export class GameRoom extends Room {
   }
 
   override onJoin(client: Client, options?: { name?: unknown }): void {
+    // Revérifié ici : entre onAuth et onJoin, la partie a pu démarrer ou un bot a pu prendre la place.
+    if (this.status !== "lobby") throw new Error("game_in_progress");
+    if (this.seats.length >= MAX_SEATS) throw new Error("room_full");
     const name = (typeof options?.name === "string" && cleanName(options.name)) || `Joueur ${this.seats.length + 1}`;
     this.seats.push({ id: client.sessionId, name, color: this.freeColor(), bot: null, botLevel: null, client, replaced: false });
     this.hostId ??= client.sessionId;
@@ -147,6 +150,7 @@ export class GameRoom extends Room {
     const seat = this.seats.find((s) => s.id === client.sessionId);
     if (!seat) return;
     seat.client = client;
+    this.hostId ??= seat.id;
     this.sendLobby();
     if (this.game) this.sendView(seat);
   }
@@ -163,7 +167,11 @@ export class GameRoom extends Room {
       seat.replaced = true;
       if (this.status === "playing") this.scheduleBot(seat);
     }
-    if (this.hostId === seat.id) this.hostId = this.seats.find((s) => s.client)?.id ?? null;
+    if (this.hostId === seat.id) {
+      // Priorité à un humain connecté, sinon à un humain en cours de reconnexion.
+      const humans = this.seats.filter((s) => !s.bot);
+      this.hostId = (humans.find((s) => s.client) ?? humans[0])?.id ?? null;
+    }
     this.syncLock();
     this.sendLobby();
   }
@@ -238,7 +246,7 @@ export class GameRoom extends Room {
     this.botTimers.push(timer);
   }
 
-  private botTurn(seat: Seat): void {
+  private botTurn(seat: Seat, attempt = 0): void {
     const game = this.game;
     if (!game || !seat.bot || game.status === "ended") return;
     const decision = seat.bot.decide(playerView(game, seat.id));
@@ -250,6 +258,10 @@ export class GameRoom extends Room {
       }
     } catch (e) {
       if (!(e instanceof GameError)) throw e;
+    }
+    // Décision sans effet : on retente pour ne pas faire attendre la table jusqu'au chrono.
+    if (this.game === game && waitingFor(game).includes(seat.id) && attempt < 3) {
+      this.botTimers.push(this.clock.setTimeout(() => this.botTurn(seat, attempt + 1), GameRoom.timing.botMinMs));
     }
   }
 
@@ -294,17 +306,24 @@ export class GameRoom extends Room {
   }
 
   private syncLock(): void {
+    // Les bots occupent des places : Colyseus ne compte que les humains et les réservations.
+    this.maxClients = MAX_SEATS - this.seats.filter((s) => s.bot && !s.replaced).length;
     const full = this.seats.length >= MAX_SEATS;
     if (this.status !== "lobby" || full) void this.lock();
     else void this.unlock();
   }
 
-  private guard(client: Client, fn: () => void): void {
+  /** Exécute fn ; renvoie false et signale le code d'erreur au client si le moteur refuse. */
+  private guard(client: Client, fn: () => void): boolean {
     try {
       fn();
+      return true;
     } catch (e) {
-      if (e instanceof GameError) this.fail(client, e.code);
-      else throw e;
+      if (e instanceof GameError) {
+        this.fail(client, e.code);
+        return false;
+      }
+      throw e;
     }
   }
 
@@ -330,7 +349,7 @@ export class GameRoom extends Room {
 
   private sendView(seat: Seat): void {
     const game = this.game;
-    if (!game || !seat.client) return;
+    if (!game || !seat.client || !game.players.some((p) => p.id === seat.id)) return;
     const msg: ViewMessage = {
       view: playerView(game, seat.id),
       deadline: this.deadline,
@@ -342,6 +361,14 @@ export class GameRoom extends Room {
   private sendViews(): void {
     for (const seat of this.seats) this.sendView(seat);
   }
+}
+
+async function uniqueRoomCode(): Promise<string> {
+  for (let i = 0; i < 20; i++) {
+    const code = roomCode();
+    if ((await matchMaker.query({ roomId: code })).length === 0) return code;
+  }
+  throw new Error("no_room_code");
 }
 
 function cleanName(raw: string): string {
