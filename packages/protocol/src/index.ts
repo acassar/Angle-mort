@@ -26,10 +26,15 @@ export interface LobbyMessage {
 
 export interface ViewMessage {
   readonly view: PlayerView;
-  /** Fin de la manche (ou des annonces finales), en millisecondes depuis l'époque Unix. */
-  readonly deadline: number | null;
+  /**
+   * Temps restant affiché au moment de l'envoi, en millisecondes. Relatif plutôt qu'une date absolue :
+   * l'horloge du téléphone peut être décalée de plusieurs secondes par rapport au serveur.
+   */
+  readonly remainingMs: number | null;
   /** Temps restant quand le chrono est suspendu (visite guidée ouverte à la table), sinon null. */
   readonly pausedMs: number | null;
+  /** Manche close, réponses en cours d'affichage : la suivante démarre sous peu, aucune action possible. */
+  readonly revealing: boolean;
   readonly ranking: readonly RankingEntry[] | null;
 }
 

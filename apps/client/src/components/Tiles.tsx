@@ -7,10 +7,12 @@ interface TileProps {
   size?: "s" | "m" | "l";
   selected?: boolean;
   fresh?: boolean;
+  /** Repère du signal dans la page (animation de placement après Situer). */
+  dataSignal?: number;
   onClick?: (() => void) | undefined;
 }
 
-export function Tile({ signal, size = "m", selected, fresh, onClick }: TileProps) {
+export function Tile({ signal, size = "m", selected, fresh, dataSignal, onClick }: TileProps) {
   const { t } = useI18n();
   const label = `${signal.n}, ${t(`freq.${signal.freq}`)}, ${t(`phase.${signal.phase}`)}`;
   const cls = `tile tile-${size}${selected ? " is-selected" : ""}${fresh ? " is-fresh" : ""}`;
@@ -24,13 +26,13 @@ export function Tile({ signal, size = "m", selected, fresh, onClick }: TileProps
   );
   if (onClick) {
     return (
-      <button type="button" className={cls} onClick={onClick} aria-pressed={selected} aria-label={label}>
+      <button type="button" className={cls} data-signal={dataSignal} onClick={onClick} aria-pressed={selected} aria-label={label}>
         {body}
       </button>
     );
   }
   return (
-    <div className={cls} role="img" aria-label={label}>
+    <div className={cls} data-signal={dataSignal} role="img" aria-label={label}>
       {body}
     </div>
   );
