@@ -28,6 +28,8 @@ export interface ViewMessage {
   readonly view: PlayerView;
   /** Fin de la manche (ou des annonces finales), en millisecondes depuis l'époque Unix. */
   readonly deadline: number | null;
+  /** Temps restant quand le chrono est suspendu (visite guidée ouverte à la table), sinon null. */
+  readonly pausedMs: number | null;
   readonly ranking: readonly RankingEntry[] | null;
 }
 
