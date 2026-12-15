@@ -29,6 +29,34 @@ export function useHelp(): [boolean, (v: boolean) => void] {
   return [help, (v) => (localStorage.setItem("help", v ? "on" : "off"), setHelp(v))];
 }
 
+const MARKS_KEY = "angle-mort:marks:";
+
+/** Numéros rayés à la main dans le carnet, gardés le temps de la partie (rechargement compris). */
+export function useMarks(code: string): [Set<number>, (n: number) => void] {
+  const key = MARKS_KEY + code;
+  const [marks, setMarks] = useState<Set<number>>(() => {
+    try {
+      const list = JSON.parse(sessionStorage.getItem(key) ?? "[]") as unknown;
+      return new Set(Array.isArray(list) ? list.filter((n): n is number => typeof n === "number") : []);
+    } catch {
+      return new Set();
+    }
+  });
+  const toggle = (n: number) =>
+    setMarks((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(n)) next.add(n);
+      sessionStorage.setItem(key, JSON.stringify([...next]));
+      return next;
+    });
+  return [marks, toggle];
+}
+
+/** Une nouvelle partie repart d'un carnet vierge. */
+export function clearMarks(code: string): void {
+  sessionStorage.removeItem(MARKS_KEY + code);
+}
+
 export function Game({
   msg,
   lobby,
@@ -52,7 +80,10 @@ export function Game({
 }) {
   const { t } = useI18n();
   const view = msg.view;
-  const [help, setHelp] = useHelp();
+  const [helpPref, setHelp] = useHelp();
+  const helpAllowed = lobby.settings?.autoHelp !== false;
+  const help = helpAllowed && helpPref;
+  const [marks, toggleMark] = useMarks(lobby.code);
   const [signal, setSignal] = useState<number | null>(null);
   const [beacon, setBeacon] = useState<number | null>(null);
   const [panel, setPanel] = useState<"none" | "notebook" | "decode" | "menu">("none");
@@ -282,13 +313,13 @@ export function Game({
         </div>
 
         <aside className="side-notebook">
-          <NotebookPanel view={view} nb={nb} help={help} onHelp={setHelp} />
+          <NotebookPanel view={view} nb={nb} help={help} helpAllowed={helpAllowed} onHelp={setHelp} marks={marks} onMark={toggleMark} />
         </aside>
       </div>
 
       {panel === "notebook" && (
         <Dialog title={t("nb.title")} onClose={() => setPanel("none")}>
-          <NotebookPanel view={view} nb={nb} help={help} onHelp={setHelp} />
+          <NotebookPanel view={view} nb={nb} help={help} helpAllowed={helpAllowed} onHelp={setHelp} marks={marks} onMark={toggleMark} />
           <button type="button" className="btn btn-ghost" onClick={() => setPanel("none")}>
             {t("nb.back")}
           </button>

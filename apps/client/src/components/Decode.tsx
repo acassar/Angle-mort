@@ -55,7 +55,7 @@ export function DecodeDialog({
         {view.status === "playing" && (
           <div className="warn-box">
             <Icon d={ICONS.warn} size={18} />
-            <span>{t("decode.warn")}</span>
+            <span>{view.config.maxMisses <= 1 ? t("decode.warnOut") : t("decode.warn", { n: view.config.maxMisses })}</span>
           </div>
         )}
         <button type="submit" className="btn btn-warn" disabled={!valid}>

@@ -92,6 +92,28 @@ describe("salon", () => {
     expect(await guest.rec.next("error")).toEqual({ code: "not_allowed" });
   });
 
+  it("applique les réglages de l'hôte, ignore les valeurs non proposées et les transmet au moteur", async () => {
+    const host = await hostRoom();
+    expect(host.lobby.settings).toMatchObject({ autoHelp: true, echoes: 2, maxMisses: 2, maxRounds: 20 });
+    host.room.send("settings", { roundSeconds: 45, autoHelp: false, echoes: 3, maxMisses: 1, maxRounds: 99 });
+    const l = await host.rec.next<LobbyMessage>("lobby", (m) => m.settings.roundSeconds === 45);
+    expect(l.settings).toEqual({ roundSeconds: 45, autoHelp: false, echoes: 3, maxMisses: 1, maxRounds: 20 });
+    expect(l.roundSeconds).toBe(45);
+    expect(l.finalSeconds).toBe(45);
+
+    const guest = await joinRoom(host.lobby.code, "Léa");
+    guest.room.send("settings", { echoes: 0 });
+    expect(await guest.rec.next("error")).toEqual({ code: "not_allowed" });
+
+    host.room.send("start", {});
+    const view = await host.rec.next<ViewMessage>("view");
+    expect(view.view.config).toMatchObject({ echoPerGame: 3, maxMisses: 1, maxRounds: 20 });
+    expect(view.view.players.every((p) => p.echoLeft === 3)).toBe(true);
+    expect(view.remainingMs).toBeGreaterThan(40_000);
+    host.room.send("settings", { echoes: 0 });
+    expect(await host.rec.next("error")).toEqual({ code: "not_allowed" });
+  });
+
   it("refuse une couleur déjà prise", async () => {
     const host = await hostRoom();
     const guest = await joinRoom(host.lobby.code, "Léa");

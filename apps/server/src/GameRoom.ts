@@ -6,6 +6,7 @@ import {
   announce,
   canAct,
   createGame,
+  defaultConfig,
   endRound,
   forfeitFinal,
   playerView,
@@ -20,6 +21,9 @@ import {
 import { roomCode } from "./code.js";
 import {
   AVATAR_COUNT,
+  DEFAULT_SETTINGS,
+  mergeSettings,
+  type GameSettings,
   MAX_SEATS,
   PLAYER_COLORS,
   isAvatar,
@@ -86,10 +90,13 @@ export class GameRoom extends Room {
   private pausedMs: number | null = null;
   private botTimers: Delayed[] = [];
   private botCounter = 0;
+  /** Réglages choisis par l'hôte ; la durée par défaut suit GameRoom.timing (tests, variable d'environnement). */
+  private settings: GameSettings = DEFAULT_SETTINGS;
 
   override async onCreate(): Promise<void> {
     this.roomId = await uniqueRoomCode();
     this.autoDispose = true;
+    this.settings = { ...DEFAULT_SETTINGS, roundSeconds: GameRoom.timing.roundMs / 1000 };
 
     this.onMessage("profile", (client, msg: { name?: unknown; color?: unknown; avatar?: unknown }) => {
       const seat = this.seatOf(client);
@@ -122,6 +129,11 @@ export class GameRoom extends Room {
       if (!this.isHost(client) || this.status !== "lobby") return this.fail(client, "not_allowed");
       this.seats = this.seats.filter((s) => !(s.bot && !s.replaced && s.id === msg?.id));
       this.syncLock();
+      this.sendLobby();
+    });
+    this.onMessage("settings", (client, msg: unknown) => {
+      if (!this.isHost(client) || this.status !== "lobby") return this.fail(client, "not_allowed");
+      this.settings = mergeSettings(this.settings, msg);
       this.sendLobby();
     });
     this.onMessage("start", (client) => {
@@ -221,9 +233,12 @@ export class GameRoom extends Room {
   // --- Partie -------------------------------------------------------------
 
   private startGame(): void {
+    const { echoes, maxMisses, maxRounds } = this.settings;
+    const config = { ...defaultConfig(this.seats.length), echoPerGame: echoes, maxMisses, maxRounds };
     this.game = createGame(
       this.seats.map((s) => s.id),
       randomInt(2 ** 31),
+      config,
     );
     this.status = "playing";
     for (const seat of this.seats) {
@@ -241,7 +256,7 @@ export class GameRoom extends Room {
     const game = this.game!;
     this.clearTimers();
     if (game.status === "ended") return this.finish();
-    const ms = game.status === "final" ? GameRoom.timing.finalMs : GameRoom.timing.roundMs;
+    const ms = game.status === "final" ? this.finalMs() : this.roundMs();
     this.pausedMs = null;
     if (this.anyTouring()) {
       this.deadline = null;
@@ -306,7 +321,7 @@ export class GameRoom extends Room {
       this.sendViews();
     } else if (!touring && this.pausedMs !== null) {
       // Petit délai de grâce pour reprendre ses esprits après la visite.
-      const ms = Math.max(this.pausedMs, Math.min(5_000, GameRoom.timing.roundMs));
+      const ms = Math.max(this.pausedMs, Math.min(5_000, this.roundMs()));
       this.pausedMs = null;
       this.startClock(ms);
       this.sendViews();
@@ -412,6 +427,15 @@ export class GameRoom extends Room {
 
   // --- Utilitaires --------------------------------------------------------
 
+  private roundMs(): number {
+    return this.settings.roundSeconds * 1000;
+  }
+
+  /** Les annonces finales gardent au moins leur durée par défaut : saisir 4 numéros prend du temps. */
+  private finalMs(): number {
+    return Math.max(GameRoom.timing.finalMs, this.roundMs());
+  }
+
   private clearTimers(): void {
     this.revealViews = null;
     this.roundTimer?.clear();
@@ -481,7 +505,7 @@ export class GameRoom extends Room {
       botLevel: s.replaced ? null : s.botLevel,
       connected: s.bot !== null || s.client !== null,
     }));
-    return { code: this.roomId, hostId: this.hostId, status: this.status, players, roundSeconds: GameRoom.timing.roundMs / 1000, finalSeconds: GameRoom.timing.finalMs / 1000 };
+    return { code: this.roomId, hostId: this.hostId, status: this.status, players, settings: this.settings, roundSeconds: this.roundMs() / 1000, finalSeconds: this.finalMs() / 1000 };
   }
 
   private sendLobby(): void {

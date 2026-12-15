@@ -11,33 +11,78 @@ export function rangeLabel(list: readonly number[]): string {
   return `${list[0]} – ${list[list.length - 1]}`;
 }
 
-export function NotebookPanel({ view, nb, help, onHelp }: { view: PlayerView; nb: number[][]; help: boolean; onHelp: (v: boolean) => void }) {
+export function NotebookPanel({
+  view,
+  nb,
+  help,
+  helpAllowed,
+  onHelp,
+  marks,
+  onMark,
+}: {
+  view: PlayerView;
+  nb: number[][];
+  help: boolean;
+  helpAllowed: boolean;
+  onHelp: (v: boolean) => void;
+  /** Numéros rayés à la main, utilisés quand l'aide automatique est coupée. */
+  marks: ReadonlySet<number>;
+  onMark: (n: number) => void;
+}) {
   const { t } = useI18n();
   const total = view.signals.length - 1;
   const seen = help ? visibleNumbers(view) : new Set<number>();
   const candidates = new Set(nb.flat());
   return (
     <div className="notebook">
-      <label className="card switch-row">
-        <span>
-          <strong>{t("nb.help")}</strong>
-          <span className="muted small block">{t("nb.helpHint")}</span>
-        </span>
-        <input type="checkbox" role="switch" className="switch" checked={help} onChange={(e) => onHelp(e.target.checked)} />
-      </label>
+      {helpAllowed ? (
+        <label className="card switch-row">
+          <span>
+            <strong>{t("nb.help")}</strong>
+            <span className="muted small block">{t("nb.helpHint")}</span>
+          </span>
+          <input type="checkbox" role="switch" className="switch" checked={help} onChange={(e) => onHelp(e.target.checked)} />
+        </label>
+      ) : (
+        <p className="card muted small">{t("nb.helpOff")}</p>
+      )}
       <div className="row-between">
         <h3 className="h3">{t("nb.signals", { n: total })}</h3>
-        {help && <span className="muted small">{t("nb.counts", { seen: seen.size, left: candidates.size })}</span>}
+        <span className="muted small">{help ? t("nb.counts", { seen: seen.size, left: candidates.size }) : t("nb.marked", { n: marks.size })}</span>
       </div>
+      {!help && <p className="muted small nb-manual">{t("nb.manual")}</p>}
       <div className="nb-grid">
         {view.signals.slice(1).map((s) => {
-          const state = seen.has(s.n) ? "seen" : help && candidates.has(s.n) ? "cand" : "";
-          return (
-            <div key={s.n} className={`nb-cell ${state}`} title={`${t(`freq.${s.freq}`)} · ${t(`phase.${s.phase}`)}`}>
+          const label = `${s.n} · ${t(`freq.${s.freq}`)} · ${t(`phase.${s.phase}`)}`;
+          const inner = (
+            <>
               <span className="nb-band" style={{ background: FREQ_COLOR[s.freq] }} />
               <span className="nb-n">{s.n}</span>
               <PhaseIcon phase={s.phase} size={8} />
-            </div>
+            </>
+          );
+          if (help) {
+            const state = seen.has(s.n) ? "seen" : candidates.has(s.n) ? "cand" : "";
+            return (
+              <div key={s.n} className={`nb-cell ${state}`} title={label}>
+                {inner}
+              </div>
+            );
+          }
+          // Sans aide : chaque case se raye et se dé-raye d'une touche.
+          const struck = marks.has(s.n);
+          return (
+            <button
+              key={s.n}
+              type="button"
+              className={`nb-cell nb-tap${struck ? " seen" : ""}`}
+              title={label}
+              aria-label={label}
+              aria-pressed={struck}
+              onClick={() => onMark(s.n)}
+            >
+              {inner}
+            </button>
           );
         })}
       </div>

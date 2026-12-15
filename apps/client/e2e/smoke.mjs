@@ -66,7 +66,14 @@ try {
   await guest.screenshot({ path: `${SHOTS}2b-avatar.png` });
   await guest.getByRole("button", { name: "Fertig" }).click();
   await host.screenshot({ path: `${SHOTS}2-salon.png` });
+  // Lancer ouvre d'abord les réglages : l'hôte interdit l'aide automatique et passe à 3 Échos.
   await host.getByRole("button", { name: "Lancer la partie" }).click();
+  const sheet = host.locator(".sheet[open]");
+  await sheet.getByRole("switch").uncheck();
+  await sheet.getByRole("radiogroup", { name: "Échos par joueur" }).getByRole("radio", { name: "3", exact: true }).click();
+  await guest.getByText("Hilfe verboten · 3 Echos").waitFor();
+  await host.screenshot({ path: `${SHOTS}2c-reglages.png`, fullPage: true });
+  await sheet.getByRole("button", { name: "Lancer la partie" }).click();
 
   // Visite guidée : l'hôte la parcourt, l'invité la passe.
   await host.locator(".coach").waitFor();
@@ -97,6 +104,13 @@ try {
   await host.locator(".my-tiles .placed-signal").waitFor({ state: "detached", timeout: 6000 });
 
   await host.getByRole("button", { name: "Carnet" }).click();
+  // Aide interdite : pas d'interrupteur, on raye les numéros à la main.
+  const nbSheet = host.locator(".sheet[open]");
+  await nbSheet.getByText("Aide automatique interdite à cette table.").waitFor();
+  await nbSheet.locator(".nb-tap").nth(4).click();
+  await nbSheet.locator('.nb-tap[aria-pressed="true"]').waitFor();
+  await nbSheet.locator(".nb-tap").nth(9).click();
+  await nbSheet.getByText("2 rayés").waitFor();
   await host.screenshot({ path: `${SHOTS}6-carnet.png`, fullPage: true });
   await host.getByRole("button", { name: "Retour à la partie" }).click();
 

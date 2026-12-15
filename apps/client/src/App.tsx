@@ -3,7 +3,7 @@ import { useConnection } from "./net";
 import { useI18n } from "./i18n";
 import { Home } from "./components/Home";
 import { Lobby } from "./components/Lobby";
-import { Game } from "./components/Game";
+import { Game, clearMarks } from "./components/Game";
 import { Toasts } from "./components/Toasts";
 
 export function App() {
@@ -28,6 +28,11 @@ export function App() {
     history.replaceState(null, "", url);
   }, [c.lobby?.code]);
 
+  // De retour au salon, les ratures de la partie précédente ne servent plus.
+  useEffect(() => {
+    if (c.lobby?.status === "lobby") clearMarks(c.lobby.code);
+  }, [c.lobby?.status, c.lobby?.code]);
+
   let screen;
   if (c.lobby && c.me && c.game && c.lobby.status !== "lobby") {
     screen = (
@@ -44,7 +49,7 @@ export function App() {
       />
     );
   } else if (c.lobby && c.me) {
-    screen = <Lobby lobby={c.lobby} me={c.me} onAddBot={c.send.addBot} onRemoveBot={c.send.removeBot} onStart={c.send.start} onLeave={c.leave} onProfile={c.send.profile} />;
+    screen = <Lobby lobby={c.lobby} me={c.me} onAddBot={c.send.addBot} onRemoveBot={c.send.removeBot} onStart={c.send.start} onLeave={c.leave} onProfile={c.send.profile} onSettings={c.send.settings} />;
   } else {
     screen = <Home busy={c.status === "connecting"} initialCode={initialCode} onCreate={c.create} onJoin={c.join} />;
   }

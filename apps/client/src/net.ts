@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Client, type Room } from "@colyseus/sdk";
 import type { Action, AnnounceResult, Answer, Guess } from "@angle-mort/engine";
-import type { BotLevel, JoinOptions, LobbyMessage, PublicEvent, ViewMessage } from "@angle-mort/protocol";
+import type { BotLevel, GameSettings, JoinOptions, LobbyMessage, PublicEvent, ViewMessage } from "@angle-mort/protocol";
 
 const TOKEN_KEY = "angle-mort:reconnect";
 const LOOK_KEY = "angle-mort:look";
@@ -56,6 +56,7 @@ export interface Connection {
     profile: (p: { name?: string } & Look) => void;
     addBot: (level: BotLevel) => void;
     removeBot: (id: string) => void;
+    settings: (s: Partial<GameSettings>) => void;
     start: () => void;
     backToLobby: () => void;
     action: (a: Action) => void;
@@ -229,6 +230,7 @@ export function useConnection(): Connection {
       },
       addBot: (level) => msg("addBot", { level }),
       removeBot: (id) => msg("removeBot", { id }),
+      settings: (s) => msg("settings", s),
       start: () => msg("start"),
       backToLobby: () => msg("backToLobby"),
       action: (a) => msg("action", a),

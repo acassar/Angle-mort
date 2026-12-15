@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { PLAYER_COLORS, type LobbyMessage } from "@angle-mort/protocol";
+import { DEFAULT_SETTINGS, PLAYER_COLORS, type GameSettings, type LobbyMessage } from "@angle-mort/protocol";
 import { signalsPerFrequency } from "@angle-mort/engine";
 import { useI18n } from "../i18n";
 import { ICONS, Icon } from "./Icons";
 import { AVATARS, Avatar } from "./Avatar";
 import { Dialog } from "./Dialog";
+import { SettingsDialog, settingsSummary } from "./Settings";
 
 export function Lobby({
   lobby,
@@ -14,6 +15,7 @@ export function Lobby({
   onStart,
   onLeave,
   onProfile,
+  onSettings,
 }: {
   lobby: LobbyMessage;
   me: string;
@@ -22,10 +24,14 @@ export function Lobby({
   onStart: () => void;
   onLeave: () => void;
   onProfile: (p: { avatar?: number; color?: string }) => void;
+  onSettings: (s: Partial<GameSettings>) => void;
 }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   const [picking, setPicking] = useState(false);
+  /** Réglages ouverts : "view" pour consulter ou modifier, "start" juste avant de lancer. */
+  const [settingsOpen, setSettingsOpen] = useState<"none" | "view" | "start">("none");
+  const settings = lobby.settings ?? DEFAULT_SETTINGS;
   const mine = lobby.players.find((p) => p.id === me);
   const isHost = lobby.hostId === me;
   const n = lobby.players.length;
@@ -116,10 +122,15 @@ export function Lobby({
             </div>
           )}
         </section>
-        <div className="card row-between">
-          <span>{t("lobby.timer")}</span>
-          <strong>{lobby.roundSeconds} s</strong>
-        </div>
+        <section className="card settings-card">
+          <div className="grow">
+            <strong className="block">{t("set.title")}</strong>
+            <span className="muted small">{settingsSummary(t, settings)}</span>
+          </div>
+          <button type="button" className="btn btn-soft" onClick={() => setSettingsOpen("view")}>
+            {isHost ? t("set.edit") : t("set.view")}
+          </button>
+        </section>
       </div>
       {picking && mine && (
         <Dialog title={t("look.title")} onClose={() => setPicking(false)}>
@@ -161,9 +172,25 @@ export function Lobby({
           </button>
         </Dialog>
       )}
+      {settingsOpen !== "none" && (
+        <SettingsDialog
+          settings={settings}
+          editable={isHost}
+          onChange={onSettings}
+          onClose={() => setSettingsOpen("none")}
+          onStart={
+            settingsOpen === "start" && isHost
+              ? () => {
+                  setSettingsOpen("none");
+                  onStart();
+                }
+              : undefined
+          }
+        />
+      )}
       <footer className="footer">
         {isHost ? (
-          <button type="button" className="btn btn-primary" disabled={n < 2} onClick={onStart}>
+          <button type="button" className="btn btn-primary" disabled={n < 2} onClick={() => setSettingsOpen("start")}>
             {t("lobby.start")}
           </button>
         ) : (
