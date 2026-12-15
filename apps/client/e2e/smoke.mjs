@@ -87,10 +87,14 @@ try {
   await host.getByRole("button", { name: /Situer/ }).click();
   await guest.locator(".my-tiles .hidden-tile").nth(1).click();
   await guest.getByRole("button", { name: /Echo/ }).click();
-  await host.locator(".sheet[open]").waitFor({ timeout: 15000 });
+  // Situer : pas de fenêtre, le signal se range dans la file pendant la pause de fin de manche.
+  await host.locator(".my-tiles .placed-signal").waitFor({ timeout: 15000 });
+  await host.waitForTimeout(800);
   await host.screenshot({ path: `${SHOTS}5-reponse.png` });
-  await host.getByRole("button", { name: "Fermer" }).click();
+  await guest.locator(".sheet[open]").waitFor();
+  await guest.screenshot({ path: `${SHOTS}5b-reponse-echo.png` });
   await guest.getByRole("button", { name: "Schließen" }).click();
+  await host.locator(".my-tiles .placed-signal").waitFor({ state: "detached", timeout: 6000 });
 
   await host.getByRole("button", { name: "Carnet" }).click();
   await host.screenshot({ path: `${SHOTS}6-carnet.png`, fullPage: true });

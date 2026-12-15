@@ -54,6 +54,7 @@ const fr = {
   "game.pickCompare": "Compare ce signal avec cette balise, ou désélectionne-en un.",
   "game.finalDone": "Annonce enregistrée. En attente des autres.",
   "game.paused": "en pause (visite guidée)",
+  "game.revealing": "manche suivante…",
   "game.sent": "Action envoyée. En attente des autres ({n}/{total}).",
   "game.jammed": "Brouillé : tu ne peux ni agir ni annoncer cette manche.",
   "game.eliminated": "Éliminé : tu suis la partie en spectateur.",
@@ -148,6 +149,7 @@ const fr = {
   "error.connection": "Connexion impossible au serveur.",
   "error.not_found": "Aucun salon avec ce code.",
   "error.unknown": "Une erreur est survenue.",
+  "error.round_closing": "La manche est close, la suivante arrive.",
   "conn.lost": "Connexion perdue, reconnexion…",
 };
 
@@ -205,6 +207,7 @@ const en: Dict = {
   "game.pickCompare": "Compare this signal with this beacon, or deselect one.",
   "game.finalDone": "Call recorded. Waiting for the others.",
   "game.paused": "paused (guided tour)",
+  "game.revealing": "next round…",
   "game.sent": "Action sent. Waiting for the others ({n}/{total}).",
   "game.jammed": "Jammed: you can't act or call this round.",
   "game.eliminated": "Eliminated: you are now watching.",
@@ -299,6 +302,7 @@ const en: Dict = {
   "error.connection": "Can't reach the server.",
   "error.not_found": "No room with this code.",
   "error.unknown": "Something went wrong.",
+  "error.round_closing": "The round is over, the next one is coming.",
   "conn.lost": "Connection lost, reconnecting…",
 };
 
@@ -353,6 +357,7 @@ const de: Dict = {
   "game.pickCompare": "Vergleiche dieses Signal mit dieser Bake oder wähle eines ab.",
   "game.finalDone": "Ansage gespeichert. Warten auf die anderen.",
   "game.paused": "pausiert (Rundgang)",
+  "game.revealing": "nächste Runde…",
   "game.sent": "Aktion gesendet. Warten auf die anderen ({n}/{total}).",
   "game.jammed": "Gestört: Du kannst in dieser Runde weder handeln noch ansagen.",
   "game.eliminated": "Ausgeschieden: Du schaust jetzt zu.",
@@ -447,6 +452,7 @@ const de: Dict = {
   "error.connection": "Server nicht erreichbar.",
   "error.not_found": "Kein Raum mit diesem Code.",
   "error.unknown": "Etwas ist schiefgelaufen.",
+  "error.round_closing": "Die Runde ist vorbei, die nächste kommt gleich.",
   "conn.lost": "Verbindung verloren, neuer Versuch…",
 };
 

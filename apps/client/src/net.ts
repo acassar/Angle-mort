@@ -39,11 +39,14 @@ export type NoticeBody =
   | { kind: "result"; result: AnnounceResult };
 export type Notice = NoticeBody & { id: number };
 
+/** Vue reçue, datée à la réception sur l'horloge locale pour dérouler le chrono sans dépendre de celle du serveur. */
+export type GameMessage = ViewMessage & { readonly receivedAt: number };
+
 export interface Connection {
   status: "idle" | "connecting" | "connected" | "reconnecting";
   me: string | null;
   lobby: LobbyMessage | null;
-  game: ViewMessage | null;
+  game: GameMessage | null;
   lastAnswer: Answer | null;
   notices: Notice[];
   create: (name: string) => Promise<void>;
@@ -74,7 +77,7 @@ export function useConnection(): Connection {
   const [status, setStatus] = useState<Connection["status"]>("idle");
   const [me, setMe] = useState<string | null>(null);
   const [lobby, setLobby] = useState<LobbyMessage | null>(null);
-  const [game, setGame] = useState<ViewMessage | null>(null);
+  const [game, setGame] = useState<GameMessage | null>(null);
   const [lastAnswer, setLastAnswer] = useState<Answer | null>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
 
@@ -109,7 +112,7 @@ export function useConnection(): Connection {
           setLastAnswer(null);
         }
       });
-      r.onMessage("view", (m: ViewMessage) => setGame(m));
+      r.onMessage("view", (m: ViewMessage) => setGame({ ...m, receivedAt: Date.now() }));
       r.onMessage("answer", (a: Answer) => {
         setLastAnswer(a);
         navigator.vibrate?.(30);

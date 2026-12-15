@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { notebook, type Action, type Guess, type PlayerView } from "@angle-mort/engine";
-import type { LobbyMessage, ViewMessage } from "@angle-mort/protocol";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
+import { notebook, type Action, type Guess, type PlayerView, type Signal } from "@angle-mort/engine";
+import type { LobbyMessage } from "@angle-mort/protocol";
+import type { GameMessage } from "../net";
 import { useI18n } from "../i18n";
 import { answerText } from "../format";
 import type { Answer } from "@angle-mort/engine";
@@ -39,7 +40,7 @@ export function Game({
   onBackToLobby,
   onLeave,
 }: {
-  msg: ViewMessage;
+  msg: GameMessage;
   lobby: LobbyMessage;
   lastAnswer: Answer | null;
   onAction: (a: Action) => void;
@@ -63,6 +64,34 @@ export function Game({
   const nb = useMemo(() => notebook(view), [view]);
   const me = view.players.find((p) => p.id === view.me)!;
   const acted = me.hasActed;
+  const revealing = msg.revealing;
+
+  // Réponse de Situer : pas de fenêtre, le signal vient se ranger dans ma file jusqu'à la manche suivante.
+  const [placed, setPlaced] = useState<{ signal: number; below: number; round: number } | null>(null);
+  const onDismissRef = useRef(onDismissAnswer);
+  onDismissRef.current = onDismissAnswer;
+  useEffect(() => {
+    if (lastAnswer?.kind !== "situer") return;
+    setPlaced({ signal: lastAnswer.signal, below: lastAnswer.below, round: view.round });
+    onDismissRef.current();
+  }, [lastAnswer]);
+  useEffect(() => {
+    if (placed && (view.round !== placed.round || view.status !== "playing")) setPlaced(null);
+  }, [view.round, view.status, placed]);
+
+  // Le signal glisse depuis le radar jusqu'à sa place.
+  const placedRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = placedRef.current;
+    if (!placed || !el || typeof el.animate !== "function") return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const from = document.querySelector(`.radar-tiles [data-signal="${placed.signal}"]`)?.getBoundingClientRect();
+    const to = el.getBoundingClientRect();
+    const start = from
+      ? `translate(${from.left + from.width / 2 - (to.left + to.width / 2)}px, ${from.top + from.height / 2 - (to.top + to.height / 2)}px)`
+      : "translateY(-24px)";
+    el.animate([{ transform: start, opacity: from ? 1 : 0 }, { transform: "none", opacity: 1 }], { duration: 650, easing: "cubic-bezier(.2,.8,.2,1)" });
+  }, [placed]);
 
   // Le serveur suspend le chrono de la table tant que la visite guidée est ouverte.
   // (référence stable : la fonction reçue change à chaque rendu).
@@ -88,7 +117,8 @@ export function Game({
   }
 
   const paused = msg.pausedMs !== null && msg.pausedMs !== undefined;
-  const remaining = paused ? msg.pausedMs! : msg.deadline ? Math.max(0, msg.deadline - now) : 0;
+  // Compté depuis la réception, sur l'horloge locale : insensible au décalage d'horloge avec le serveur.
+  const remaining = paused ? msg.pausedMs! : msg.remainingMs !== null ? Math.max(0, msg.remainingMs - (now - msg.receivedAt)) : 0;
   const total = (view.status === "final" ? lobby.finalSeconds : lobby.roundSeconds) * 1000;
   const pct = Math.min(100, (remaining / total) * 100);
   const secs = Math.ceil(remaining / 1000);
@@ -96,7 +126,7 @@ export function Game({
   const others = view.players.filter((p) => p.id !== view.me);
   const actedCount = view.players.filter((p) => p.hasActed).length;
   const activeCount = view.players.filter((p) => !p.eliminated && p.decodedAtRound === null && !p.jammed).length;
-  const canPick = view.canAct && !acted;
+  const canPick = view.canAct && !acted && !revealing;
   const fresh = view.radar[view.radar.length - 1];
 
   const send = (a: Action) => {
@@ -106,7 +136,9 @@ export function Game({
   };
 
   let status: string;
-  if (me.decodedAtRound !== null) status = t("game.decoded");
+  if (placed) status = answerText(t, { kind: "situer", ...placed });
+  else if (revealing) status = t("game.revealing");
+  else if (me.decodedAtRound !== null) status = t("game.decoded");
   else if (me.eliminated) status = t("game.eliminated");
   else if (view.status === "final") status = view.canAnnounce ? t("game.finalHint") : t("game.finalDone");
   else if (me.jammed) status = t("game.jammed");
@@ -174,6 +206,7 @@ export function Game({
                   signal={view.signals[n]!}
                   size="l"
                   fresh={n === fresh}
+                  dataSignal={n}
                   selected={signal === n}
                   onClick={canPick ? () => setSignal(signal === n ? null : n) : undefined}
                 />
@@ -196,18 +229,21 @@ export function Game({
               <h2 className="h3">{t("game.myCode")}</h2>
               <span className="muted small">{t("game.echoHint", { n: me.echoLeft })}</span>
             </div>
-            <div className="my-tiles">
+            <div className={`my-tiles${placed ? " has-placed" : ""}`}>
               {view.myBeacons.map((b) => (
-                <HiddenTile
-                  key={b.position}
-                  freq={b.freq}
-                  position={b.position}
-                  n={b.n}
-                  hint={help ? rangeLabel(nb[b.position] ?? []) : undefined}
-                  selected={beacon === b.position}
-                  onClick={canPick ? () => setBeacon(beacon === b.position ? null : b.position) : undefined}
-                />
+                <Fragment key={b.position}>
+                  {placed?.below === b.position && <PlacedSignal ref={placedRef} signal={view.signals[placed.signal]!} />}
+                  <HiddenTile
+                    freq={b.freq}
+                    position={b.position}
+                    n={b.n}
+                    hint={help ? rangeLabel(nb[b.position] ?? []) : undefined}
+                    selected={beacon === b.position}
+                    onClick={canPick ? () => setBeacon(beacon === b.position ? null : b.position) : undefined}
+                  />
+                </Fragment>
               ))}
+              {placed?.below === view.myBeacons.length && <PlacedSignal ref={placedRef} signal={view.signals[placed.signal]!} />}
             </div>
           </section>
 
@@ -239,7 +275,7 @@ export function Game({
                 </button>
               </div>
             )}
-            <button type="button" className="btn btn-warn decode-btn" disabled={!view.canAnnounce} onClick={() => setPanel("decode")}>
+            <button type="button" className="btn btn-warn decode-btn" disabled={!view.canAnnounce || revealing} onClick={() => setPanel("decode")}>
               {t("game.decode")}
             </button>
           </footer>
@@ -291,8 +327,16 @@ export function Game({
         </Dialog>
       )}
       {tour && panel === "none" && <Coach step={tourStep} onStep={setTourStep} onDone={() => setTour(false)} />}
-      {lastAnswer && panel === "none" && !tour && <AnswerSheet answer={lastAnswer} view={view} onClose={onDismissAnswer} />}
+      {lastAnswer && lastAnswer.kind !== "situer" && panel === "none" && !tour && <AnswerSheet answer={lastAnswer} view={view} onClose={onDismissAnswer} />}
     </main>
+  );
+}
+
+function PlacedSignal({ signal, ref }: { signal: Signal; ref: Ref<HTMLDivElement> }) {
+  return (
+    <div className="placed-signal" ref={ref}>
+      <Tile signal={signal} size="m" selected />
+    </div>
   );
 }
 

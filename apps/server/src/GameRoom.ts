@@ -15,6 +15,7 @@ import {
   type GameState,
   type Guess,
   type PlayerId,
+  type PlayerView,
 } from "@angle-mort/engine";
 import { roomCode } from "./code.js";
 import {
@@ -56,6 +57,10 @@ export interface Timing {
   reconnectSeconds: number;
   /** Durée maximale, par joueur et par partie, pendant laquelle la visite guidée suspend le chrono. */
   tourMaxMs: number;
+  /** Marge après la fin affichée du chrono : une action envoyée à la dernière seconde compte encore. */
+  graceMs: number;
+  /** Pause après la clôture d'une manche jouée, le temps de voir sa réponse se placer. */
+  revealMs: number;
 }
 
 const COLORS: readonly string[] = PLAYER_COLORS;
@@ -65,14 +70,17 @@ type Delayed = { clear(): void };
 
 export class GameRoom extends Room {
   /** Réglages de temps ; les tests les raccourcissent. */
-  static timing: Timing = { roundMs: 30_000, finalMs: 30_000, botMinMs: 1_500, botMaxMs: 6_000, reconnectSeconds: 60, tourMaxMs: 180_000 };
+  static timing: Timing = { roundMs: 30_000, finalMs: 30_000, botMinMs: 1_500, botMaxMs: 6_000, reconnectSeconds: 60, tourMaxMs: 180_000, graceMs: 1_000, revealMs: 3_000 };
 
   override maxClients = MAX_SEATS;
   private seats: Seat[] = [];
   private hostId: PlayerId | null = null;
   private status: RoomStatus = "lobby";
   private game: GameState | null = null;
+  /** Clôture réelle de la phase (fin affichée + marge), horloge du serveur. */
   private deadline: number | null = null;
+  /** Pendant la pause de révélation : la vue de chaque joueur figée sur la manche qui vient de se clore. */
+  private revealViews: Map<PlayerId, PlayerView> | null = null;
   private roundTimer: Delayed | null = null;
   /** Temps restant de la phase quand le chrono est suspendu par une visite guidée. */
   private pausedMs: number | null = null;
@@ -128,6 +136,7 @@ export class GameRoom extends Room {
     this.onMessage("action", (client, msg: unknown) => {
       const seat = this.seatOf(client);
       if (!seat || !this.game) return this.fail(client, "not_playing");
+      if (this.revealViews) return this.fail(client, "round_closing");
       if (this.guard(client, () => submitAction(this.game!, seat.id, msg as never))) this.afterChange();
     });
     this.onMessage("tour", (client, msg: { active?: unknown }) => {
@@ -138,6 +147,7 @@ export class GameRoom extends Room {
     this.onMessage("announce", (client, msg: { guess?: unknown }) => {
       const seat = this.seatOf(client);
       if (!seat || !this.game) return this.fail(client, "not_playing");
+      if (this.revealViews) return this.fail(client, "round_closing");
       this.guard(client, () => this.doAnnounce(seat, msg?.guess as Guess));
     });
   }
@@ -241,9 +251,16 @@ export class GameRoom extends Room {
     this.sendViews();
   }
 
+  /** Lance le chrono : `ms` est la durée affichée, la phase se clôt après la marge. */
   private startClock(ms: number): void {
-    this.deadline = Date.now() + ms;
-    this.roundTimer = this.clock.setTimeout(() => this.closePhase(), ms);
+    const total = ms + GameRoom.timing.graceMs;
+    this.deadline = Date.now() + total;
+    this.roundTimer = this.clock.setTimeout(() => this.closePhase(), total);
+  }
+
+  /** Temps restant affiché aux joueurs (sans la marge). */
+  private displayedRemaining(): number | null {
+    return this.deadline === null ? null : Math.max(0, this.deadline - Date.now() - GameRoom.timing.graceMs);
   }
 
   private anyTouring(): boolean {
@@ -282,7 +299,7 @@ export class GameRoom extends Room {
     if (!game || this.status !== "playing" || (game.status !== "playing" && game.status !== "final")) return;
     const touring = this.anyTouring();
     if (touring && this.roundTimer && this.deadline !== null) {
-      this.pausedMs = Math.max(0, this.deadline - Date.now());
+      this.pausedMs = this.displayedRemaining();
       this.roundTimer.clear();
       this.roundTimer = null;
       this.deadline = null;
@@ -300,10 +317,25 @@ export class GameRoom extends Room {
     const game = this.game;
     if (!game) return;
     if (game.status === "playing") {
+      // Vues figées sur la manche close, envoyées pendant la révélation.
+      const frozen = new Map(this.seats.map((s) => [s.id, playerView(game, s.id)] as const));
       const answers = endRound(game);
+      const reveal = answers.size > 0 && GameRoom.timing.revealMs > 0;
+      if (reveal) {
+        this.clearTimers();
+        this.deadline = null;
+        this.pausedMs = null;
+        this.revealViews = frozen;
+        this.sendViews();
+      }
       for (const [id, answer] of answers) {
         const seat = this.seats.find((s) => s.id === id);
         seat?.client?.send("answer", answer);
+      }
+      if (reveal) {
+        // La manche suivante attend un instant : chacun voit sa réponse se placer.
+        this.roundTimer = this.clock.setTimeout(() => this.beginPhase(), GameRoom.timing.revealMs);
+        return;
       }
     } else if (game.status === "final") {
       for (const p of game.players) forfeitFinal(game, p.id);
@@ -341,6 +373,7 @@ export class GameRoom extends Room {
   private botTurn(seat: Seat, attempt = 0): void {
     const game = this.game;
     if (!game || !seat.bot || game.status === "ended") return;
+    if (this.revealViews) return;
     const decision = seat.bot.decide(playerView(game, seat.id));
     try {
       if (decision.guess) this.doAnnounce(seat, decision.guess);
@@ -380,6 +413,7 @@ export class GameRoom extends Room {
   // --- Utilitaires --------------------------------------------------------
 
   private clearTimers(): void {
+    this.revealViews = null;
     this.roundTimer?.clear();
     this.roundTimer = null;
     for (const t of this.botTimers) t.clear();
@@ -457,10 +491,12 @@ export class GameRoom extends Room {
   private sendView(seat: Seat): void {
     const game = this.game;
     if (!game || !seat.client || !game.players.some((p) => p.id === seat.id)) return;
+    const frozen = this.revealViews?.get(seat.id);
     const msg: ViewMessage = {
-      view: playerView(game, seat.id),
-      deadline: this.deadline,
+      view: frozen ?? playerView(game, seat.id),
+      remainingMs: frozen ? 0 : this.displayedRemaining(),
       pausedMs: this.pausedMs,
+      revealing: frozen !== undefined,
       ranking: game.status === "ended" ? ranking(game) : null,
     };
     seat.client.send("view", msg);
