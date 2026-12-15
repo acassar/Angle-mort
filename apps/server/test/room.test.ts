@@ -15,7 +15,7 @@ afterAll(async () => {
   await colyseus.shutdown();
 });
 beforeEach(async () => {
-  GameRoom.timing = { roundMs: 2_000, finalMs: 2_000, botMinMs: 5, botMaxMs: 20, reconnectSeconds: 1 };
+  GameRoom.timing = { roundMs: 2_000, finalMs: 2_000, botMinMs: 5, botMaxMs: 20, reconnectSeconds: 1, tourMaxMs: 60_000 };
   await colyseus.cleanup();
 });
 
@@ -176,6 +176,38 @@ describe("partie", () => {
     await joinRoom(host.lobby.code, "Léa");
     host.room.send("start", {});
     await host.rec.next<ViewMessage>("view", (m) => m.view.round === 3);
+  });
+
+  it("suspend le chrono pendant la visite guidée, puis le relance", async () => {
+    GameRoom.timing.roundMs = 300;
+    const host = await hostRoom();
+    await joinRoom(host.lobby.code, "Léa");
+    host.room.send("start", {});
+    await host.rec.next<ViewMessage>("view");
+    host.room.send("tour", { active: true });
+    const paused = await host.rec.next<ViewMessage>("view", (m) => m.pausedMs !== null);
+    expect(paused.deadline).toBeNull();
+    expect(paused.view.round).toBe(1);
+    // Bien au-delà de la manche : elle ne doit pas avoir avancé.
+    await new Promise((r) => setTimeout(r, 700));
+    expect(serverGame(host.lobby.code).round).toBe(1);
+    host.rec.clear();
+    host.room.send("tour", { active: false });
+    const resumed = await host.rec.next<ViewMessage>("view", (m) => m.pausedMs === null && m.deadline !== null && m.view.round === 1);
+    expect(resumed.deadline! - Date.now()).toBeGreaterThan(0);
+    await host.rec.next<ViewMessage>("view", (m) => m.view.round === 2);
+  });
+
+  it("ne suspend pas le chrono au-delà du plafond de visite", async () => {
+    GameRoom.timing.roundMs = 300;
+    GameRoom.timing.tourMaxMs = 200;
+    const host = await hostRoom();
+    await joinRoom(host.lobby.code, "Léa");
+    host.room.send("start", {});
+    await host.rec.next<ViewMessage>("view");
+    host.room.send("tour", { active: true });
+    await host.rec.next<ViewMessage>("view", (m) => m.pausedMs !== null);
+    await host.rec.next<ViewMessage>("view", (m) => m.view.round === 2, 2_000);
   });
 
   it("signale une action invalide par un code", async () => {

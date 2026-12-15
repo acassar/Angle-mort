@@ -57,6 +57,8 @@ export interface Connection {
     backToLobby: () => void;
     action: (a: Action) => void;
     announce: (guess: Guess) => void;
+    /** Visite guidée ouverte ou fermée : le serveur suspend le chrono pendant la visite. */
+    tour: (active: boolean) => void;
   };
   dismissAnswer: () => void;
   dismissNotice: (id: number) => void;
@@ -228,6 +230,7 @@ export function useConnection(): Connection {
       backToLobby: () => msg("backToLobby"),
       action: (a) => msg("action", a),
       announce: (guess) => msg("announce", { guess }),
+      tour: (active) => msg("tour", { active }),
     },
     dismissAnswer: () => setLastAnswer(null),
     dismissNotice,

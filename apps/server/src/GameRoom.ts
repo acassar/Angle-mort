@@ -40,6 +40,12 @@ interface Seat {
   client: Client | null;
   /** Joueur humain parti en cours de partie : un bot joue à sa place. */
   replaced: boolean;
+  /** Visite guidée ouverte : le chrono de la table est en pause. */
+  touring: boolean;
+  /** Pause de visite déjà consommée par ce joueur pendant la partie. */
+  tourUsedMs: number;
+  tourSince: number | null;
+  tourTimer: Delayed | null;
 }
 
 export interface Timing {
@@ -48,6 +54,8 @@ export interface Timing {
   botMinMs: number;
   botMaxMs: number;
   reconnectSeconds: number;
+  /** Durée maximale, par joueur et par partie, pendant laquelle la visite guidée suspend le chrono. */
+  tourMaxMs: number;
 }
 
 const COLORS: readonly string[] = PLAYER_COLORS;
@@ -57,7 +65,7 @@ type Delayed = { clear(): void };
 
 export class GameRoom extends Room {
   /** Réglages de temps ; les tests les raccourcissent. */
-  static timing: Timing = { roundMs: 30_000, finalMs: 30_000, botMinMs: 1_500, botMaxMs: 6_000, reconnectSeconds: 60 };
+  static timing: Timing = { roundMs: 30_000, finalMs: 30_000, botMinMs: 1_500, botMaxMs: 6_000, reconnectSeconds: 60, tourMaxMs: 180_000 };
 
   override maxClients = MAX_SEATS;
   private seats: Seat[] = [];
@@ -66,6 +74,8 @@ export class GameRoom extends Room {
   private game: GameState | null = null;
   private deadline: number | null = null;
   private roundTimer: Delayed | null = null;
+  /** Temps restant de la phase quand le chrono est suspendu par une visite guidée. */
+  private pausedMs: number | null = null;
   private botTimers: Delayed[] = [];
   private botCounter = 0;
 
@@ -95,6 +105,7 @@ export class GameRoom extends Room {
         botLevel: level,
         client: null,
         replaced: false,
+        ...freshTour(),
       });
       this.syncLock();
       this.sendLobby();
@@ -119,6 +130,11 @@ export class GameRoom extends Room {
       if (!seat || !this.game) return this.fail(client, "not_playing");
       if (this.guard(client, () => submitAction(this.game!, seat.id, msg as never))) this.afterChange();
     });
+    this.onMessage("tour", (client, msg: { active?: unknown }) => {
+      const seat = this.seatOf(client);
+      if (!seat || seat.bot) return;
+      this.setTouring(seat, msg?.active === true);
+    });
     this.onMessage("announce", (client, msg: { guess?: unknown }) => {
       const seat = this.seatOf(client);
       if (!seat || !this.game) return this.fail(client, "not_playing");
@@ -140,7 +156,7 @@ export class GameRoom extends Room {
     const name = (typeof options?.name === "string" && cleanName(options.name)) || `Joueur ${this.seats.length + 1}`;
     const color = this.colorFree(options?.color) ? options.color : this.freeColor();
     const avatar = isAvatar(options?.avatar) ? options.avatar : this.freeAvatar();
-    this.seats.push({ id: client.sessionId, name, color, avatar, bot: null, botLevel: null, client, replaced: false });
+    this.seats.push({ id: client.sessionId, name, color, avatar, bot: null, botLevel: null, client, replaced: false, ...freshTour() });
     this.hostId ??= client.sessionId;
     this.syncLock();
     this.sendLobby();
@@ -148,7 +164,10 @@ export class GameRoom extends Room {
 
   override async onDrop(client: Client): Promise<void> {
     const seat = this.seatOf(client);
-    if (seat) seat.client = null;
+    if (seat) {
+      seat.client = null;
+      this.setTouring(seat, false);
+    }
     this.sendLobby();
     await this.allowReconnection(client, GameRoom.timing.reconnectSeconds);
   }
@@ -166,6 +185,7 @@ export class GameRoom extends Room {
     const seat = this.seats.find((s) => s.id === client.sessionId);
     if (!seat) return;
     seat.client = null;
+    this.setTouring(seat, false);
     if (this.status === "lobby") {
       this.seats = this.seats.filter((s) => s !== seat);
     } else if (!seat.bot) {
@@ -185,6 +205,7 @@ export class GameRoom extends Room {
 
   override onDispose(): void {
     this.clearTimers();
+    for (const seat of this.seats) seat.tourTimer?.clear();
   }
 
   // --- Partie -------------------------------------------------------------
@@ -195,6 +216,11 @@ export class GameRoom extends Room {
       randomInt(2 ** 31),
     );
     this.status = "playing";
+    for (const seat of this.seats) {
+      seat.tourTimer?.clear();
+      Object.assign(seat, { ...freshTour(), touring: seat.touring && seat.client !== null });
+      if (seat.touring) this.armTourCap(seat);
+    }
     this.syncLock();
     this.sendLobby();
     this.beginPhase();
@@ -206,10 +232,68 @@ export class GameRoom extends Room {
     this.clearTimers();
     if (game.status === "ended") return this.finish();
     const ms = game.status === "final" ? GameRoom.timing.finalMs : GameRoom.timing.roundMs;
-    this.deadline = Date.now() + ms;
-    this.roundTimer = this.clock.setTimeout(() => this.closePhase(), ms);
+    this.pausedMs = null;
+    if (this.anyTouring()) {
+      this.deadline = null;
+      this.pausedMs = ms;
+    } else this.startClock(ms);
     for (const seat of this.seats) if (seat.bot) this.scheduleBot(seat);
     this.sendViews();
+  }
+
+  private startClock(ms: number): void {
+    this.deadline = Date.now() + ms;
+    this.roundTimer = this.clock.setTimeout(() => this.closePhase(), ms);
+  }
+
+  private anyTouring(): boolean {
+    return this.seats.some((s) => s.touring && s.client !== null);
+  }
+
+  /** Ouvre ou ferme la visite guidée d'un joueur, puis suspend ou relance le chrono de la table. */
+  private setTouring(seat: Seat, active: boolean): void {
+    if (seat.touring === active) return;
+    const now = Date.now();
+    if (active) {
+      if (this.status === "playing" && seat.tourUsedMs >= GameRoom.timing.tourMaxMs) return;
+      seat.touring = true;
+      seat.tourSince = now;
+      if (this.status === "playing") this.armTourCap(seat);
+    } else {
+      if (seat.tourSince !== null && this.status === "playing") seat.tourUsedMs += now - seat.tourSince;
+      seat.touring = false;
+      seat.tourSince = null;
+      seat.tourTimer?.clear();
+      seat.tourTimer = null;
+    }
+    this.syncPause();
+  }
+
+  /** Une visite oubliée ouverte ne bloque pas la table indéfiniment. */
+  private armTourCap(seat: Seat): void {
+    seat.tourTimer?.clear();
+    seat.tourSince = Date.now();
+    const left = Math.max(0, GameRoom.timing.tourMaxMs - seat.tourUsedMs);
+    seat.tourTimer = this.clock.setTimeout(() => this.setTouring(seat, false), left);
+  }
+
+  private syncPause(): void {
+    const game = this.game;
+    if (!game || this.status !== "playing" || (game.status !== "playing" && game.status !== "final")) return;
+    const touring = this.anyTouring();
+    if (touring && this.roundTimer && this.deadline !== null) {
+      this.pausedMs = Math.max(0, this.deadline - Date.now());
+      this.roundTimer.clear();
+      this.roundTimer = null;
+      this.deadline = null;
+      this.sendViews();
+    } else if (!touring && this.pausedMs !== null) {
+      // Petit délai de grâce pour reprendre ses esprits après la visite.
+      const ms = Math.max(this.pausedMs, Math.min(5_000, GameRoom.timing.roundMs));
+      this.pausedMs = null;
+      this.startClock(ms);
+      this.sendViews();
+    }
   }
 
   private closePhase(): void {
@@ -277,6 +361,7 @@ export class GameRoom extends Room {
     this.clearTimers();
     this.status = "ended";
     this.deadline = null;
+    this.pausedMs = null;
     this.sendLobby();
     this.sendViews();
   }
@@ -284,6 +369,7 @@ export class GameRoom extends Room {
   private backToLobby(): void {
     this.clearTimers();
     this.game = null;
+    this.pausedMs = null;
     this.status = "lobby";
     // Les joueurs partis pendant la partie libèrent leur place.
     this.seats = this.seats.filter((s) => !s.replaced);
@@ -374,6 +460,7 @@ export class GameRoom extends Room {
     const msg: ViewMessage = {
       view: playerView(game, seat.id),
       deadline: this.deadline,
+      pausedMs: this.pausedMs,
       ranking: game.status === "ended" ? ranking(game) : null,
     };
     seat.client.send("view", msg);
@@ -390,6 +477,10 @@ async function uniqueRoomCode(): Promise<string> {
     if ((await matchMaker.query({ roomId: code })).length === 0) return code;
   }
   throw new Error("no_room_code");
+}
+
+function freshTour(): Pick<Seat, "touring" | "tourUsedMs" | "tourSince" | "tourTimer"> {
+  return { touring: false, tourUsedMs: 0, tourSince: null, tourTimer: null };
 }
 
 function cleanName(raw: string): string {

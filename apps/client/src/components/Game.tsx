@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { notebook, type Action, type Guess, type PlayerView } from "@angle-mort/engine";
 import type { LobbyMessage, ViewMessage } from "@angle-mort/protocol";
 import { useI18n } from "../i18n";
@@ -34,6 +34,7 @@ export function Game({
   lastAnswer,
   onAction,
   onAnnounce,
+  onTour,
   onDismissAnswer,
   onBackToLobby,
   onLeave,
@@ -43,6 +44,7 @@ export function Game({
   lastAnswer: Answer | null;
   onAction: (a: Action) => void;
   onAnnounce: (g: Guess) => void;
+  onTour: (active: boolean) => void;
   onDismissAnswer: () => void;
   onBackToLobby: () => void;
   onLeave: () => void;
@@ -62,6 +64,16 @@ export function Game({
   const me = view.players.find((p) => p.id === view.me)!;
   const acted = me.hasActed;
 
+  // Le serveur suspend le chrono de la table tant que la visite guidée est ouverte.
+  // (référence stable : la fonction reçue change à chaque rendu).
+  const onTourRef = useRef(onTour);
+  onTourRef.current = onTour;
+  useEffect(() => {
+    if (!tour) return;
+    onTourRef.current(true);
+    return () => onTourRef.current(false);
+  }, [tour]);
+
   // Nouvelle manche : on oublie la sélection.
   useEffect(() => {
     setSignal(null);
@@ -75,7 +87,8 @@ export function Game({
     return <Results msg={msg} lobby={lobby} onAgain={onBackToLobby} onLeave={onLeave} />;
   }
 
-  const remaining = msg.deadline ? Math.max(0, msg.deadline - now) : 0;
+  const paused = msg.pausedMs !== null && msg.pausedMs !== undefined;
+  const remaining = paused ? msg.pausedMs! : msg.deadline ? Math.max(0, msg.deadline - now) : 0;
   const total = (view.status === "final" ? lobby.finalSeconds : lobby.roundSeconds) * 1000;
   const pct = Math.min(100, (remaining / total) * 100);
   const secs = Math.ceil(remaining / 1000);
@@ -113,6 +126,7 @@ export function Game({
           <div className="timer-label">
             {view.status === "final" ? t("game.final") : t("game.round", { n: view.round, max: view.config.maxRounds })} ·{" "}
             <span className="accent">{timer}</span>
+            {paused && <span className="timer-paused"> · {t("game.paused")}</span>}
           </div>
           <div className="timer-track" aria-hidden="true">
             <div className="timer-fill" style={{ width: `${pct}%` }} />

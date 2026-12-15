@@ -37,6 +37,7 @@ export function App() {
         lastAnswer={c.lastAnswer}
         onAction={c.send.action}
         onAnnounce={c.send.announce}
+        onTour={c.send.tour}
         onDismissAnswer={c.dismissAnswer}
         onBackToLobby={c.send.backToLobby}
         onLeave={c.leave}

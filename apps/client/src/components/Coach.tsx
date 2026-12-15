@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useI18n, type MessageKey } from "../i18n";
 
 const STEPS: { target: string[]; key: MessageKey }[] = [
@@ -21,14 +21,58 @@ function findTarget(selectors: string[]): HTMLElement | null {
   return null;
 }
 
+const GAP = 14;
+const MARGIN = 12;
+
+const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(v, Math.max(min, max)));
+
+/**
+ * Place la bulle autour de la zone éclairée sans jamais sortir de l'écran :
+ * dessous, sinon au-dessus, sinon à droite, sinon à gauche (zones hautes sur ordinateur),
+ * et en dernier recours en bas de l'écran.
+ */
+export function placeCard(
+  rect: { top: number; bottom: number; left: number; right: number } | null,
+  card: { width: number; height: number },
+  vw: number,
+  vh: number,
+): { top: number; left: number } {
+  const { width: w, height: h } = card;
+  const fallback = { top: vh - h - MARGIN * 2, left: (vw - w) / 2 };
+  if (!rect) return { top: clamp(fallback.top, MARGIN, vh - h - MARGIN), left: clamp(fallback.left, MARGIN, vw - w - MARGIN) };
+  const centerX = clamp((rect.left + rect.right) / 2 - w / 2, MARGIN, vw - w - MARGIN);
+  const centerY = clamp((rect.top + rect.bottom) / 2 - h / 2, MARGIN, vh - h - MARGIN);
+  const spaceBelow = vh - rect.bottom - GAP - MARGIN;
+  const spaceAbove = rect.top - GAP - MARGIN;
+  const spaceRight = vw - rect.right - GAP - MARGIN;
+  const spaceLeft = rect.left - GAP - MARGIN;
+  // On préfère le côté où il y a le plus de place, en haut / bas d'abord (lecture naturelle sur mobile).
+  if (spaceBelow >= h && spaceBelow >= spaceAbove) return { top: rect.bottom + GAP, left: centerX };
+  if (spaceAbove >= h) return { top: rect.top - GAP - h, left: centerX };
+  if (spaceBelow >= h) return { top: rect.bottom + GAP, left: centerX };
+  if (spaceRight >= w && spaceRight >= spaceLeft) return { top: centerY, left: rect.right + GAP };
+  if (spaceLeft >= w) return { top: centerY, left: rect.left - GAP - w };
+  if (spaceRight >= w) return { top: centerY, left: rect.right + GAP };
+  return { top: clamp(fallback.top, MARGIN, vh - h - MARGIN), left: clamp(fallback.left, MARGIN, vw - w - MARGIN) };
+}
+
 /** Visite guidée de la première partie : un projecteur sur chaque zone et une bulle d'explication. */
 export function Coach({ step, onStep, onDone }: { step: number; onStep: (step: number) => void; onDone: () => void }) {
   const { t } = useI18n();
   const [rect, setRect] = useState<DOMRect | null>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [cardSize, setCardSize] = useState<{ width: number; height: number } | null>(null);
   const current = STEPS[Math.min(step, STEPS.length - 1)]!;
 
   useLayoutEffect(() => {
-    const update = () => setRect(findTarget(current.target)?.getBoundingClientRect() ?? null);
+    const update = () => {
+      setRect(findTarget(current.target)?.getBoundingClientRect() ?? null);
+      const card = cardRef.current;
+      if (card) {
+        const { offsetWidth: width, offsetHeight: height } = card;
+        setCardSize((prev) => (prev && prev.width === width && prev.height === height ? prev : { width, height }));
+      }
+    };
     update();
     findTarget(current.target)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     window.addEventListener("resize", update);
@@ -53,8 +97,10 @@ export function Coach({ step, onStep, onDone }: { step: number; onStep: (step: n
   };
   const last = step === STEPS.length - 1;
   const pad = 6;
-  // La bulle se place sous la zone si elle est dans la moitié haute de l'écran, sinon au-dessus.
-  const below = !rect || rect.top + rect.height / 2 < window.innerHeight / 2;
+  // Tant que la bulle n'est pas mesurée, on la garde invisible pour éviter un saut.
+  const cardStyle: CSSProperties = cardSize
+    ? placeCard(rect, cardSize, window.innerWidth, window.innerHeight)
+    : { top: 0, left: 0, visibility: "hidden" };
 
   return (
     <div className="coach" role="dialog" aria-modal="false" aria-labelledby="coach-text">
@@ -65,10 +111,7 @@ export function Coach({ step, onStep, onDone }: { step: number; onStep: (step: n
           aria-hidden="true"
         />
       )}
-      <div
-        className="coach-card"
-        style={rect ? (below ? { top: Math.min(rect.bottom + 14, window.innerHeight - 200) } : { bottom: Math.max(window.innerHeight - rect.top + 14, 16) }) : { bottom: 24 }}
-      >
+      <div className="coach-card" ref={cardRef} style={cardStyle}>
         <div className="kicker">{t("tuto.step", { n: step + 1, total: STEPS.length })}</div>
         <p id="coach-text">{t(current.key)}</p>
         <div className="coach-buttons">
