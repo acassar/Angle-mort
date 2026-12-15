@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Bot, createGame, endRound, getPlayer, notebook, playerView, possibleCodes, submitAction, announce, ranking } from "../src/index.js";
+import { Bot, autoStruck, beaconHints, commonKnowledge, createGame, endRound, getPlayer, notebook, playerView, possibleCodes, submitAction, announce, ranking, type Signal } from "../src/index.js";
 
 describe("déduction", () => {
   it("garde toujours le vrai code parmi les possibles", () => {
@@ -52,5 +52,39 @@ describe("bots", () => {
     }
     expect(s.status).toBe("ended");
     expect(ranking(s)).toHaveLength(n);
+  });
+});
+
+describe("indices sous les balises", () => {
+  // Table fixe : 1..8, fréquences alternées rouge/ambre, phases n % 3.
+  const signals = [{ n: 0, freq: "rouge", phase: 0 }, ...Array.from({ length: 8 }, (_, i) => ({ n: i + 1, freq: i % 2 === 0 ? "rouge" : "ambre", phase: (i + 1) % 3 }))] as Signal[];
+
+  it("donne l'intervalle, les phases et la parité, en tenant compte de l'ordre de la file", () => {
+    // rouge = 1,3,5,7 ; ambre = 2,4,6,8. File : rouge puis ambre.
+    const [r, a] = beaconHints(["rouge", "ambre"], signals, new Set([7]));
+    // L'ambre doit dépasser le plus petit rouge possible : 2 reste ; le rouge doit rester sous le plus grand ambre.
+    expect(r!.candidates).toEqual([1, 3, 5]);
+    expect(a!.candidates).toEqual([2, 4, 6, 8]);
+    expect(r!.parity).toBe("odd");
+    expect(a!.parity).toBe("even");
+    expect(r!.phases).toEqual([0, 1, 2]);
+    const [r2, a2] = beaconHints(["rouge", "ambre"], signals, new Set([2, 4, 6, 3]));
+    expect(a2!.candidates).toEqual([8]);
+    expect(r2!.candidates).toEqual([1, 5, 7]);
+    const [r3] = beaconHints(["ambre", "rouge"], signals, new Set([1, 3, 5, 2, 4]));
+    expect(r3!.candidates).toEqual([6]);
+  });
+
+  it("l'aide automatique raye exactement ce que le carnet exclut, et l'intersection commune exclut sa propre file", () => {
+    const s = createGame(["a", "b", "c"], 7);
+    const v = playerView(s, "a");
+    const struck = autoStruck(v);
+    const hints = beaconHints(v.myBeacons.map((b) => b.freq), v.signals, struck);
+    expect(hints.map((h) => h.candidates)).toEqual(notebook(v));
+    const common = commonKnowledge(v, "b");
+    for (const n of getPlayer(s, "c").code) expect(common.has(n)).toBe(true);
+    for (const n of getPlayer(s, "b").code) expect(common.has(n)).toBe(false);
+    const bHints = beaconHints(getPlayer(s, "b").code.map((n) => v.signals[n]!.freq), v.signals, common);
+    getPlayer(s, "b").code.forEach((n, i) => expect(bHints[i]!.candidates).toContain(n));
   });
 });

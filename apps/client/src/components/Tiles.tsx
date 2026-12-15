@@ -1,6 +1,7 @@
-import type { Frequency, Signal } from "@angle-mort/engine";
+import type { BeaconHint, Frequency, Signal } from "@angle-mort/engine";
 import { useI18n } from "../i18n";
 import { FREQ_COLOR, FreqGlyph, PhaseIcon } from "./Icons";
+import { CodeHint } from "./Hint";
 
 interface TileProps {
   signal: Signal;
@@ -42,7 +43,7 @@ interface HiddenProps {
   freq: Frequency;
   position: number;
   n?: number | null;
-  hint?: string | undefined;
+  hint?: BeaconHint | undefined;
   selected?: boolean;
   onClick?: (() => void) | undefined;
 }
@@ -69,7 +70,7 @@ export function HiddenTile({ freq, position, n, hint, selected, onClick }: Hidde
           {content}
         </div>
       )}
-      {hint !== undefined && <span className="hidden-hint">{hint}</span>}
+      {hint !== undefined && <CodeHint hint={hint} />}
     </div>
   );
 }

@@ -20,8 +20,51 @@ export interface LobbyMessage {
   readonly hostId: PlayerId | null;
   readonly status: RoomStatus;
   readonly players: readonly LobbyPlayer[];
+  readonly settings: GameSettings;
+  /** Durées effectives, en secondes, tirées des réglages. */
   readonly roundSeconds: number;
   readonly finalSeconds: number;
+}
+
+/** Réglages de la partie, choisis par l'hôte dans le salon. */
+export interface GameSettings {
+  /** Durée d'une manche, en secondes. */
+  readonly roundSeconds: number;
+  /** Aide automatique du carnet autorisée à cette table. */
+  readonly autoHelp: boolean;
+  /** Échos par joueur et par partie. */
+  readonly echoes: number;
+  /** Annonces ratées avant l'élimination. */
+  readonly maxMisses: number;
+  /** Manches avant les annonces finales. */
+  readonly maxRounds: number;
+}
+
+/** Valeurs proposées pour chaque réglage (le serveur refuse le reste). */
+export const SETTING_CHOICES = {
+  roundSeconds: [15, 20, 30, 45, 60, 90],
+  echoes: [0, 1, 2, 3],
+  maxMisses: [1, 2, 3],
+  maxRounds: [10, 15, 20, 30],
+} as const satisfies Record<string, readonly number[]>;
+
+export const DEFAULT_SETTINGS: GameSettings = { roundSeconds: 30, autoHelp: true, echoes: 2, maxMisses: 2, maxRounds: 20 };
+
+/** Applique un changement de réglages venu du client, en ignorant les valeurs non proposées. */
+export function mergeSettings(current: GameSettings, patch: unknown): GameSettings {
+  if (typeof patch !== "object" || patch === null) return current;
+  const p = patch as Record<string, unknown>;
+  const pick = (key: keyof typeof SETTING_CHOICES): number => {
+    const v = p[key];
+    return typeof v === "number" && (SETTING_CHOICES[key] as readonly number[]).includes(v) ? v : current[key];
+  };
+  return {
+    roundSeconds: pick("roundSeconds"),
+    autoHelp: typeof p.autoHelp === "boolean" ? p.autoHelp : current.autoHelp,
+    echoes: pick("echoes"),
+    maxMisses: pick("maxMisses"),
+    maxRounds: pick("maxRounds"),
+  };
 }
 
 export interface ViewMessage {
@@ -49,6 +92,7 @@ export interface ClientMessages {
   profile: { name?: string; color?: string; avatar?: number };
   addBot: { level: BotLevel };
   removeBot: { id: PlayerId };
+  settings: Partial<GameSettings>;
   start: Record<string, never>;
   backToLobby: Record<string, never>;
   action: Action;
