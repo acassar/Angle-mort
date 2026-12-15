@@ -85,6 +85,9 @@ try {
   await guest.locator(".coach").waitFor({ state: "detached" });
 
   await host.locator(".radar-tiles .tile").first().waitFor();
+  // Indices toujours affichés sous ses balises et sous les codes adverses.
+  if ((await host.locator(".my-tiles .code-hint").count()) !== 4) throw new Error("indices de balises absents");
+  if ((await host.locator(".opp-tile .code-hint").count()) !== 8) throw new Error("indices adverses absents");
   await host.screenshot({ path: `${SHOTS}3-partie-mobile.png` });
   await guest.locator(".radar-tiles .tile").first().waitFor();
   await guest.screenshot({ path: `${SHOTS}4-partie-ordinateur.png` });

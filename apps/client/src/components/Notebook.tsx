@@ -1,38 +1,38 @@
-import type { PlayerView } from "@angle-mort/engine";
-import { visibleNumbers } from "@angle-mort/engine";
+import type { BeaconHint, PlayerView } from "@angle-mort/engine";
 import { useI18n } from "../i18n";
 import { answerText, ordKey } from "../format";
 import { FREQ_COLOR, FreqGlyph, PhaseIcon } from "./Icons";
+import { CodeHint } from "./Hint";
 
-/** « 3 · 5 · 9 » pour peu de candidats, sinon « 12 – 31 ». */
-export function rangeLabel(list: readonly number[]): string {
-  if (list.length === 0) return "–";
-  if (list.length <= 3) return list.join(" · ");
-  return `${list[0]} – ${list[list.length - 1]}`;
-}
-
+/**
+ * Carnet : la grille des signaux, que l'on raye à la main ou que l'aide automatique raye pour soi,
+ * puis les indices de chaque balise, toujours tirés de la grille.
+ */
 export function NotebookPanel({
   view,
-  nb,
   help,
   helpAllowed,
   onHelp,
+  auto,
   marks,
   onMark,
+  hints,
 }: {
   view: PlayerView;
-  nb: number[][];
   help: boolean;
   helpAllowed: boolean;
   onHelp: (v: boolean) => void;
-  /** Numéros rayés à la main, utilisés quand l'aide automatique est coupée. */
+  /** Numéros rayés par l'aide automatique (vide sans aide). */
+  auto: ReadonlySet<number>;
+  /** Numéros rayés à la main. */
   marks: ReadonlySet<number>;
   onMark: (n: number) => void;
+  hints: readonly BeaconHint[];
 }) {
   const { t } = useI18n();
   const total = view.signals.length - 1;
-  const seen = help ? visibleNumbers(view) : new Set<number>();
-  const candidates = new Set(nb.flat());
+  let struckCount = 0;
+  for (let n = 1; n <= total; n++) if (auto.has(n) || marks.has(n)) struckCount++;
   return (
     <div className="notebook">
       {helpAllowed ? (
@@ -48,40 +48,29 @@ export function NotebookPanel({
       )}
       <div className="row-between">
         <h3 className="h3">{t("nb.signals", { n: total })}</h3>
-        <span className="muted small">{help ? t("nb.counts", { seen: seen.size, left: candidates.size }) : t("nb.marked", { n: marks.size })}</span>
+        <span className="muted small">{t("nb.marked", { n: struckCount })}</span>
       </div>
-      {!help && <p className="muted small nb-manual">{t("nb.manual")}</p>}
+      <p className="muted small nb-manual">{t("nb.manual")}</p>
       <div className="nb-grid">
         {view.signals.slice(1).map((s) => {
           const label = `${s.n} · ${t(`freq.${s.freq}`)} · ${t(`phase.${s.phase}`)}`;
-          const inner = (
-            <>
-              <span className="nb-band" style={{ background: FREQ_COLOR[s.freq] }} />
-              <span className="nb-n">{s.n}</span>
-              <PhaseIcon phase={s.phase} size={8} />
-            </>
-          );
-          if (help) {
-            const state = seen.has(s.n) ? "seen" : candidates.has(s.n) ? "cand" : "";
-            return (
-              <div key={s.n} className={`nb-cell ${state}`} title={label}>
-                {inner}
-              </div>
-            );
-          }
-          // Sans aide : chaque case se raye et se dé-raye d'une touche.
-          const struck = marks.has(s.n);
+          const byAuto = auto.has(s.n);
+          const struck = byAuto || marks.has(s.n);
+          // Un numéro rayé par l'aide ne se dé-raye pas : il est vu ou exclu par une réponse.
           return (
             <button
               key={s.n}
               type="button"
-              className={`nb-cell nb-tap${struck ? " seen" : ""}`}
+              className={`nb-cell nb-tap${struck ? " seen" : ""}${byAuto ? " is-auto" : ""}`}
               title={label}
               aria-label={label}
               aria-pressed={struck}
+              disabled={byAuto}
               onClick={() => onMark(s.n)}
             >
-              {inner}
+              <span className="nb-band" style={{ background: FREQ_COLOR[s.freq] }} />
+              <span className="nb-n">{s.n}</span>
+              <PhaseIcon phase={s.phase} size={8} />
             </button>
           );
         })}
@@ -94,7 +83,7 @@ export function NotebookPanel({
             <span className="grow">
               <FreqGlyph freq={b.freq} /> {t("nb.position", { freq: t(`freq.${b.freq}`), pos: t(ordKey(b.position)) })}
             </span>
-            <strong className="accent">{help ? rangeLabel(nb[b.position] ?? []) : "?"}</strong>
+            {hints[b.position] && <CodeHint hint={hints[b.position]!} />}
           </li>
         ))}
       </ul>

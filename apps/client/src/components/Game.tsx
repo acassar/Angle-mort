@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
-import { notebook, type Action, type Guess, type PlayerView, type Signal } from "@angle-mort/engine";
+import { autoStruck, beaconHints, commonKnowledge, type Action, type Guess, type PlayerView, type Signal } from "@angle-mort/engine";
 import type { LobbyMessage } from "@angle-mort/protocol";
 import type { GameMessage } from "../net";
 import { useI18n } from "../i18n";
@@ -8,7 +8,8 @@ import type { Answer } from "@angle-mort/engine";
 import { Dialog } from "./Dialog";
 import { ICONS, Icon } from "./Icons";
 import { HiddenTile, Tile } from "./Tiles";
-import { NotebookPanel, rangeLabel } from "./Notebook";
+import { NotebookPanel } from "./Notebook";
+import { CodeHint } from "./Hint";
 import { DecodeDialog } from "./Decode";
 import { Results } from "./Results";
 import { Coach, TUTO_KEY } from "./Coach";
@@ -92,7 +93,26 @@ export function Game({
   const [tourStep, setTourStep] = useState(0);
   const now = useNow(view.status !== "ended");
   const names = useMemo(() => new Map(lobby.players.map((p) => [p.id, p])), [lobby]);
-  const nb = useMemo(() => notebook(view), [view]);
+  // L'aide automatique ne fait que rayer la grille ; les indices des balises se lisent toujours sur la grille.
+  const auto = useMemo(() => (help && view.status !== "ended" ? autoStruck(view) : new Set<number>()), [view, help]);
+  const myHints = useMemo(() => {
+    const struck = new Set([...auto, ...marks]);
+    return beaconHints(
+      view.myBeacons.map((b) => b.freq),
+      view.signals,
+      struck,
+    );
+  }, [view, auto, marks]);
+  // Adversaires : ce que chacun peut savoir de son code d'après ce que nous voyons tous les deux.
+  const oppHints = useMemo(
+    () =>
+      new Map(
+        view.players
+          .filter((p) => p.id !== view.me && p.code)
+          .map((p) => [p.id, beaconHints(p.code!.map((n) => view.signals[n]!.freq), view.signals, commonKnowledge(view, p.id))] as const),
+      ),
+    [view],
+  );
   const me = view.players.find((p) => p.id === view.me)!;
   const acted = me.hasActed;
   const revealing = msg.revealing;
@@ -213,9 +233,15 @@ export function Game({
                   {view.status === "playing" && <span className={`badge ${badge[0]}`}>{badge[1]}</span>}
                 </div>
                 <div className="opp-tiles">
-                  {(p.code ?? []).map((n) => (
-                    <Tile key={n} signal={view.signals[n]!} size="s" />
-                  ))}
+                  {(p.code ?? []).map((n, i) => {
+                    const h = oppHints.get(p.id)?.[i];
+                    return (
+                      <div key={n} className="opp-tile">
+                        <Tile signal={view.signals[n]!} size="s" />
+                        {h && p.decodedAtRound === null && !p.eliminated && <CodeHint hint={h} size="s" />}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             );
@@ -268,7 +294,7 @@ export function Game({
                     freq={b.freq}
                     position={b.position}
                     n={b.n}
-                    hint={help ? rangeLabel(nb[b.position] ?? []) : undefined}
+                    hint={myHints[b.position]}
                     selected={beacon === b.position}
                     onClick={canPick ? () => setBeacon(beacon === b.position ? null : b.position) : undefined}
                   />
@@ -313,13 +339,13 @@ export function Game({
         </div>
 
         <aside className="side-notebook">
-          <NotebookPanel view={view} nb={nb} help={help} helpAllowed={helpAllowed} onHelp={setHelp} marks={marks} onMark={toggleMark} />
+          <NotebookPanel view={view} help={help} helpAllowed={helpAllowed} onHelp={setHelp} auto={auto} marks={marks} onMark={toggleMark} hints={myHints} />
         </aside>
       </div>
 
       {panel === "notebook" && (
         <Dialog title={t("nb.title")} onClose={() => setPanel("none")}>
-          <NotebookPanel view={view} nb={nb} help={help} helpAllowed={helpAllowed} onHelp={setHelp} marks={marks} onMark={toggleMark} />
+          <NotebookPanel view={view} help={help} helpAllowed={helpAllowed} onHelp={setHelp} auto={auto} marks={marks} onMark={toggleMark} hints={myHints} />
           <button type="button" className="btn btn-ghost" onClick={() => setPanel("none")}>
             {t("nb.back")}
           </button>
@@ -328,7 +354,7 @@ export function Game({
       {panel === "decode" && (
         <DecodeDialog
           view={view}
-          prefill={help ? nb.map((l) => (l.length === 1 ? l[0]! : null)) : [null, null, null, null]}
+          prefill={myHints.map((h) => (h.candidates.length === 1 ? h.candidates[0]! : null))}
           onSubmit={(g) => {
             onAnnounce(g);
             setPanel("none");

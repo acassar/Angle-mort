@@ -1,4 +1,4 @@
-import type { Answer, Signal } from "./types.js";
+import type { Answer, Frequency, Phase, PlayerId, Signal } from "./types.js";
 import type { PlayerView } from "./view.js";
 
 export type Code = readonly [number, number, number, number];
@@ -69,4 +69,61 @@ export function notebook(view: PlayerView): number[][] {
   const sets: Set<number>[] = [new Set(), new Set(), new Set(), new Set()];
   for (const code of possibleCodes(view)) code.forEach((n, i) => sets[i]!.add(n));
   return sets.map((s) => [...s].sort((a, b) => a - b));
+}
+
+/** Indices affichés sous une balise : ce qui reste possible d'après les numéros écartés. */
+export interface BeaconHint {
+  /** Numéros encore possibles, triés. */
+  readonly candidates: readonly number[];
+  /** Phases encore possibles, triées. */
+  readonly phases: readonly Phase[];
+  /** Parité commune à tous les candidats, ou null si les deux restent possibles. */
+  readonly parity: "even" | "odd" | null;
+}
+
+/**
+ * Indices pour une file de balises (une par fréquence, rangées par numéro croissant),
+ * à partir des numéros écartés : on garde les numéros de la bonne fréquence, puis l'ordre de la file
+ * élimine ceux qui ne peuvent pas s'enchaîner avec leurs voisines (passe avant puis arrière, exacte pour une chaîne).
+ */
+export function beaconHints(freqs: readonly Frequency[], signals: readonly Signal[], excluded: ReadonlySet<number>): BeaconHint[] {
+  const lists = freqs.map((f) => {
+    const list: number[] = [];
+    for (let n = 1; n < signals.length; n++) if (signals[n]!.freq === f && !excluded.has(n)) list.push(n);
+    return list;
+  });
+  let floor = 0;
+  for (let i = 0; i < lists.length; i++) {
+    lists[i] = lists[i]!.filter((n) => n > floor);
+    floor = lists[i]![0] ?? Infinity;
+  }
+  let ceil = Infinity;
+  for (let i = lists.length - 1; i >= 0; i--) {
+    lists[i] = lists[i]!.filter((n) => n < ceil);
+    ceil = lists[i]![lists[i]!.length - 1] ?? -Infinity;
+  }
+  return lists.map((candidates) => {
+    const phases = [...new Set(candidates.map((n) => signals[n]!.phase))].sort() as Phase[];
+    const even = candidates.filter((n) => n % 2 === 0).length;
+    const parity = candidates.length === 0 ? null : even === candidates.length ? "even" : even === 0 ? "odd" : null;
+    return { candidates, phases, parity };
+  });
+}
+
+/** Numéros que le joueur `me` et l'adversaire `other` voient tous les deux : radar, archives et codes des autres. */
+export function commonKnowledge(view: PlayerView, other: PlayerId): Set<number> {
+  const seen = new Set<number>([...view.radar, ...view.archives]);
+  for (const p of view.players) {
+    if (p.id === view.me || p.id === other) continue;
+    for (const n of p.code ?? []) seen.add(n);
+  }
+  return seen;
+}
+
+/** Numéros que l'aide automatique raye dans la grille : visibles, ou exclus par les réponses reçues. */
+export function autoStruck(view: PlayerView): Set<number> {
+  const keep = new Set(notebook(view).flat());
+  const out = new Set<number>();
+  for (let n = 1; n < view.signals.length; n++) if (!keep.has(n)) out.add(n);
+  return out;
 }
