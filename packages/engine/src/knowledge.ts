@@ -47,7 +47,12 @@ export function isConsistent(code: Code, answers: readonly Answer[], signals: re
  * Au pire ~12^4 combinaisons, filtrées par l'ordre croissant : rapide à recalculer à chaque manche.
  */
 export function possibleCodes(view: PlayerView): Code[] {
-  const [c0, c1, c2, c3] = candidatesByPosition(view) as [number[], number[], number[], number[]];
+  return consistentCodes(candidatesByPosition(view), view.myAnswers, view.signals);
+}
+
+/** Codes croissants pris dans les listes de candidats (une par position) et compatibles avec les réponses. */
+export function consistentCodes(lists: readonly (readonly number[])[], answers: readonly Answer[], signals: readonly Signal[]): Code[] {
+  const [c0, c1, c2, c3] = lists as [number[], number[], number[], number[]];
   const out: Code[] = [];
   for (const a of c0)
     for (const b of c1) {
@@ -57,7 +62,7 @@ export function possibleCodes(view: PlayerView): Code[] {
         for (const d of c3) {
           if (d <= c) continue;
           const code: Code = [a, b, c, d];
-          if (isConsistent(code, view.myAnswers, view.signals)) out.push(code);
+          if (isConsistent(code, answers, signals)) out.push(code);
         }
       }
     }
@@ -83,10 +88,17 @@ export interface BeaconHint {
 
 /**
  * Indices pour une file de balises (une par fréquence, rangées par numéro croissant),
- * à partir des numéros écartés : on garde les numéros de la bonne fréquence, puis l'ordre de la file
- * élimine ceux qui ne peuvent pas s'enchaîner avec leurs voisines (passe avant puis arrière, exacte pour une chaîne).
+ * à partir des seuls numéros écartés (rayés), jamais de la vérité du jeu : on garde les numéros de la bonne fréquence,
+ * puis l'ordre de la file élimine ceux qui ne peuvent pas s'enchaîner avec leurs voisines
+ * (passe avant puis arrière, exacte pour une chaîne). Avec des réponses (Situer, Comparer, Écho),
+ * on ne garde que les numéros qui figurent dans au moins un code compatible avec elles.
  */
-export function beaconHints(freqs: readonly Frequency[], signals: readonly Signal[], excluded: ReadonlySet<number>): BeaconHint[] {
+export function beaconHints(
+  freqs: readonly Frequency[],
+  signals: readonly Signal[],
+  excluded: ReadonlySet<number>,
+  answers: readonly Answer[] = [],
+): BeaconHint[] {
   const lists = freqs.map((f) => {
     const list: number[] = [];
     for (let n = 1; n < signals.length; n++) if (signals[n]!.freq === f && !excluded.has(n)) list.push(n);
@@ -101,6 +113,11 @@ export function beaconHints(freqs: readonly Frequency[], signals: readonly Signa
   for (let i = lists.length - 1; i >= 0; i--) {
     lists[i] = lists[i]!.filter((n) => n < ceil);
     ceil = lists[i]![lists[i]!.length - 1] ?? -Infinity;
+  }
+  if (answers.length > 0 && lists.length === 4) {
+    const sets = lists.map(() => new Set<number>());
+    for (const code of consistentCodes(lists, answers, signals)) code.forEach((n, i) => sets[i]!.add(n));
+    sets.forEach((set, i) => (lists[i] = [...set].sort((a, b) => a - b)));
   }
   return lists.map((candidates) => {
     const phases = [...new Set(candidates.map((n) => signals[n]!.phase))].sort() as Phase[];

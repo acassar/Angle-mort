@@ -93,7 +93,8 @@ export function Game({
   const [tourStep, setTourStep] = useState(0);
   const now = useNow(view.status !== "ended");
   const names = useMemo(() => new Map(lobby.players.map((p) => [p.id, p])), [lobby]);
-  // L'aide automatique ne fait que rayer la grille ; les indices des balises se lisent toujours sur la grille.
+  // L'aide automatique ne fait que rayer la grille. Les indices des balises partent de la grille rayée
+  // (à la main ou automatiquement, jamais de la vérité) et appliquent toujours mes réponses.
   const auto = useMemo(() => (help && view.status !== "ended" ? autoStruck(view) : new Set<number>()), [view, help]);
   const myHints = useMemo(() => {
     const struck = new Set([...auto, ...marks]);
@@ -101,6 +102,7 @@ export function Game({
       view.myBeacons.map((b) => b.freq),
       view.signals,
       struck,
+      view.myAnswers,
     );
   }, [view, auto, marks]);
   // Adversaires : ce que chacun peut savoir de son code d'après ce que nous voyons tous les deux.
