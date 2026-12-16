@@ -27,7 +27,8 @@ export function NotebookPanel({
   /** Numéros rayés à la main. */
   marks: ReadonlySet<number>;
   onMark: (n: number) => void;
-  hints: readonly BeaconHint[];
+  /** Indices sous mes balises ; null en difficile. */
+  hints: readonly BeaconHint[] | null;
 }) {
   const { t } = useI18n();
   const total = view.signals.length - 1;
@@ -35,7 +36,9 @@ export function NotebookPanel({
   for (let n = 1; n <= total; n++) if (auto.has(n) || marks.has(n)) struckCount++;
   return (
     <div className="notebook">
-      {helpAllowed ? (
+      {hints === null ? (
+        <p className="card muted small">{t("nb.hard")}</p>
+      ) : helpAllowed ? (
         <label className="card switch-row">
           <span>
             <strong>{t("nb.help")}</strong>
@@ -50,8 +53,10 @@ export function NotebookPanel({
         <h3 className="h3">{t("nb.signals", { n: total })}</h3>
         <span className="muted small">{t("nb.marked", { n: struckCount })}</span>
       </div>
-      <p className="muted small nb-manual">{t("nb.manual")}</p>
+      <p className="muted small nb-manual">{t(hints === null ? "nb.manualHard" : "nb.manual")}</p>
+      {/* Grille par dizaines : chaque ligne commence à un multiple de 10 (de 5 sur petit écran), la case 0 reste vide. */}
       <div className="nb-grid">
+        <span className="nb-cell nb-blank" aria-hidden="true" />
         {view.signals.slice(1).map((s) => {
           const label = `${s.n} · ${t(`freq.${s.freq}`)} · ${t(`phase.${s.phase}`)}`;
           const byAuto = auto.has(s.n);
@@ -83,7 +88,7 @@ export function NotebookPanel({
             <span className="grow">
               <FreqGlyph freq={b.freq} /> {t("nb.position", { freq: t(`freq.${b.freq}`), pos: t(ordKey(b.position)) })}
             </span>
-            {hints[b.position] && <CodeHint hint={hints[b.position]!} />}
+            {hints?.[b.position] && <CodeHint hint={hints[b.position]!} />}
           </li>
         ))}
       </ul>

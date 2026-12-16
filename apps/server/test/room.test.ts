@@ -15,7 +15,7 @@ afterAll(async () => {
   await colyseus.shutdown();
 });
 beforeEach(async () => {
-  GameRoom.timing = { roundMs: 2_000, finalMs: 2_000, botMinMs: 5, botMaxMs: 20, reconnectSeconds: 1, tourMaxMs: 60_000, graceMs: 0, revealMs: 0 };
+  GameRoom.timing = { roundMs: 2_000, finalMs: 2_000, botMinMs: 5, botMaxMs: 20, reconnectSeconds: 1, tourMaxMs: 60_000, graceMs: 0, revealMs: 0, prepMs: 0 };
   await colyseus.cleanup();
 });
 
@@ -94,10 +94,16 @@ describe("salon", () => {
 
   it("applique les réglages de l'hôte, ignore les valeurs non proposées et les transmet au moteur", async () => {
     const host = await hostRoom();
-    expect(host.lobby.settings).toMatchObject({ autoHelp: true, echoes: 2, maxMisses: 2, maxRounds: 20 });
-    host.room.send("settings", { roundSeconds: 45, autoHelp: false, echoes: 3, maxMisses: 1, maxRounds: 99 });
+    expect(host.lobby.settings).toMatchObject({ difficulty: "facile", echoes: 2, maxMisses: 2, maxRounds: 20 });
+    host.room.send("settings", { roundSeconds: 45, difficulty: "difficile", prepSeconds: 7, echoes: 3, maxMisses: 1, maxRounds: 99 });
     const l = await host.rec.next<LobbyMessage>("lobby", (m) => m.settings.roundSeconds === 45);
-    expect(l.settings).toEqual({ roundSeconds: 45, autoHelp: false, echoes: 3, maxMisses: 1, maxRounds: 20 });
+    expect(l.settings).toEqual({ roundSeconds: 45, difficulty: "difficile", prepSeconds: 0, echoes: 3, maxMisses: 1, maxRounds: 20 });
+    host.rec.clear();
+    host.room.send("settings", { difficulty: "impossible" });
+    host.room.send("settings", { echoes: 2 });
+    expect((await host.rec.next<LobbyMessage>("lobby", (m) => m.settings.echoes === 2)).settings.difficulty).toBe("difficile");
+    host.room.send("settings", { echoes: 3 });
+    await host.rec.next<LobbyMessage>("lobby", (m) => m.settings.echoes === 3);
     expect(l.roundSeconds).toBe(45);
     expect(l.finalSeconds).toBe(45);
 
@@ -233,6 +239,43 @@ describe("partie", () => {
     await joinRoom(host.lobby.code, "Léa");
     host.room.send("start", {});
     await host.rec.next<ViewMessage>("view", (m) => m.view.round === 3);
+  });
+
+  it("ouvre la partie par un temps de préparation où l'on ne peut pas encore agir", async () => {
+    GameRoom.timing.prepMs = 300;
+    const host = await hostRoom();
+    await joinRoom(host.lobby.code, "Léa");
+    host.room.send("addBot", { level: "normal" });
+    await host.rec.next<LobbyMessage>("lobby", (l) => l.players.length === 3);
+    expect(host.lobby.prepSeconds).toBe(0.3);
+    host.room.send("start", {});
+    const prep = await host.rec.next<ViewMessage>("view");
+    expect(prep.preparing).not.toBeNull();
+    expect(prep.view.round).toBe(1);
+    expect(prep.remainingMs).toBeLessThanOrEqual(300);
+    host.room.send("action", { kind: "situer", signal: prep.view.radar[0]! });
+    expect(await host.rec.next("error")).toEqual({ code: "preparing" });
+    expect(serverGame(host.lobby.code).players.every((p) => p.pendingAction === null)).toBe(true);
+    const round = await host.rec.next<ViewMessage>("view", (m) => m.preparing === null);
+    expect(round.view.round).toBe(1);
+    expect(round.remainingMs).toBeGreaterThan(1_000);
+  });
+
+  it("démarre la manche 1 dès que tous les joueurs sont prêts", async () => {
+    GameRoom.timing.prepMs = 20_000;
+    const host = await hostRoom();
+    const guest = await joinRoom(host.lobby.code, "Léa");
+    host.room.send("addBot", { level: "normal" });
+    await host.rec.next<LobbyMessage>("lobby", (l) => l.players.length === 3);
+    host.room.send("start", {});
+    await host.rec.next<ViewMessage>("view", (m) => m.preparing !== null);
+    host.room.send("ready", {});
+    const half = await guest.rec.next<ViewMessage>("view", (m) => m.preparing?.ready.includes(host.room.sessionId) ?? false);
+    expect(half.preparing!.ready).toHaveLength(2);
+    guest.room.send("ready", {});
+    const round = await host.rec.next<ViewMessage>("view", (m) => m.preparing === null);
+    expect(round.remainingMs).toBeGreaterThan(1_000);
+    expect(round.view.round).toBe(1);
   });
 
   it("suspend le chrono pendant la visite guidée, puis le relance", async () => {

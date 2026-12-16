@@ -63,6 +63,8 @@ export interface Connection {
     announce: (guess: Guess) => void;
     /** Visite guidée ouverte ou fermée : le serveur suspend le chrono pendant la visite. */
     tour: (active: boolean) => void;
+    /** Prêt avant la fin du temps de préparation. */
+    ready: () => void;
   };
   dismissAnswer: () => void;
   dismissNotice: (id: number) => void;
@@ -236,6 +238,7 @@ export function useConnection(): Connection {
       action: (a) => msg("action", a),
       announce: (guess) => msg("announce", { guess }),
       tour: (active) => msg("tour", { active }),
+      ready: () => msg("ready"),
     },
     dismissAnswer: () => setLastAnswer(null),
     dismissNotice,

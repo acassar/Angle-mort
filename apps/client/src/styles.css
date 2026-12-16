@@ -147,6 +147,21 @@ button.hidden-tile { cursor: pointer; }
 .my-tiles.has-placed .hidden-tile { width: 58px; }
 .hidden-tile { transition: width 0.3s ease; }
 .placed-signal { display: flex; align-self: flex-start; padding-top: 6px; }
+/* Mode difficile sur mobile : les signaux situés restent entre mes balises, en petit */
+.my-tiles.has-situated { gap: 3px; justify-content: center; }
+.my-tiles.has-situated .hidden-tile { width: 54px; }
+.situated-gap { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); gap: 3px; align-self: flex-start; padding-top: 4px; }
+.situated-gap .tile-s { width: 26px; height: 32px; padding: 5px 0 3px; }
+.situated-gap .tile-s .tile-n { font-size: 12px; }
+.situated-signal .tile:not(.is-selected) { opacity: 0.85; }
+/* Mode difficile : mes réponses Écho et Comparer restent sous la balise */
+.beacon-marks { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; max-width: 92px; min-height: 18px; }
+.mark { position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 2px; padding: 3px 4px 2px; border-radius: 5px; background: var(--tile); border: 1px solid var(--line); font-size: 10px; font-weight: 700; line-height: 1; color: var(--text); }
+.mark-echo { color: var(--warn); }
+.mark-band { position: absolute; inset: 0 0 auto 0; height: 2px; }
+.mark-op { color: var(--muted); }
+.mark-cmp.is-same .mark-op { color: var(--accent); }
+.ready-btn { width: 100%; }
 @media (prefers-reduced-motion: reduce) { .hidden-tile { transition: none; } }
 .actions { margin-top: auto; padding: 10px 12px 22px; display: flex; flex-direction: column; gap: 8px; }
 .status-line { margin: 0; min-height: 20px; color: var(--muted); font-size: 12px; text-align: center; }
@@ -174,7 +189,9 @@ button.hidden-tile { cursor: pointer; }
 .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--muted); transition: left 0.15s; }
 .switch:checked { background: var(--accent); }
 .switch:checked::after { left: 23px; background: var(--accent-ink); }
-.nb-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
+.nb-grid { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 3px; }
+@media (max-width: 379px) { .nb-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; } }
+.nb-cell.nb-blank { background: transparent; }
 .nb-cell { position: relative; overflow: hidden; height: 34px; border-radius: 7px; background: var(--tile); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-size: 12px; color: var(--muted); }
 .nb-band { position: absolute; inset: 0 0 auto 0; height: 3px; }
 .nb-n { font-weight: 600; color: var(--text); line-height: 1; }
@@ -240,11 +257,13 @@ button.hidden-tile { cursor: pointer; }
   .my-tiles.has-placed .hidden-tile { width: 88px; }
   /* Signaux situés : ils restent entre mes balises toute la partie */
   .my-tiles.has-situated { gap: 14px; justify-content: center; }
-  .situated-gap { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); gap: 6px; align-self: flex-start; padding-top: 4px; }
+  .my-tiles.has-situated .hidden-tile { width: 88px; }
+  .situated-gap { gap: 6px; }
+  .situated-gap .tile-s { width: 34px; height: 42px; padding: 6px 0 4px; }
+  .situated-gap .tile-s .tile-n { font-size: 15px; }
   .situated-signal .tile:not(.is-selected) { opacity: 0.85; }
   .actions { width: 100%; max-width: 560px; align-self: center; padding-bottom: 0; }
-  .side-notebook { display: block; width: 320px; }
-  .nb-grid { grid-template-columns: repeat(9, minmax(0, 1fr)); }
+  .side-notebook { display: block; width: 340px; }
 }
 
 /* Visite guidée */

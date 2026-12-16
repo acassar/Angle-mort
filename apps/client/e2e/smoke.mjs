@@ -66,12 +66,12 @@ try {
   await guest.screenshot({ path: `${SHOTS}2b-avatar.png` });
   await guest.getByRole("button", { name: "Fertig" }).click();
   await host.screenshot({ path: `${SHOTS}2-salon.png` });
-  // Lancer ouvre d'abord les réglages : l'hôte interdit l'aide automatique et passe à 3 Échos.
+  // Lancer ouvre d'abord les réglages : l'hôte passe en difficulté normale (sans aide automatique) et à 3 Échos.
   await host.getByRole("button", { name: "Lancer la partie" }).click();
   const sheet = host.locator(".sheet[open]");
-  await sheet.getByRole("switch").uncheck();
+  await sheet.getByRole("radiogroup", { name: "Difficulté" }).getByRole("radio", { name: "Normal" }).click();
   await sheet.getByRole("radiogroup", { name: "Échos par joueur" }).getByRole("radio", { name: "3", exact: true }).click();
-  await guest.getByText("Hilfe verboten · 3 Echos").waitFor();
+  await guest.getByText(/^Normal · 8 s · Vorbereitung 20 s · 3 Echos/).waitFor();
   await host.screenshot({ path: `${SHOTS}2c-reglages.png`, fullPage: true });
   await sheet.getByRole("button", { name: "Lancer la partie" }).click();
 
@@ -84,6 +84,13 @@ try {
   await host.locator(".coach").waitFor({ state: "detached" });
   await guest.locator(".coach").waitFor({ state: "detached" });
 
+  // Temps de préparation : on raye sa grille, puis chacun se dit prêt et la manche 1 démarre.
+  await host.getByRole("button", { name: "Je suis prêt" }).waitFor();
+  if (await host.getByRole("button", { name: /Situer/ }).count()) throw new Error("actions proposées pendant la préparation");
+  await host.screenshot({ path: `${SHOTS}3b-preparation.png` });
+  await host.getByRole("button", { name: "Je suis prêt" }).click();
+  await guest.getByRole("button", { name: "Ich bin bereit" }).click();
+  await host.getByRole("button", { name: /Situer/ }).waitFor();
   await host.locator(".radar-tiles .tile").first().waitFor();
   // Indices toujours affichés sous ses balises et sous les codes adverses.
   if ((await host.locator(".my-tiles .code-hint").count()) !== 4) throw new Error("indices de balises absents");
@@ -120,6 +127,10 @@ try {
   // Aide interdite : pas d'interrupteur, on raye les numéros à la main.
   const nbSheet = host.locator(".sheet[open]");
   await nbSheet.getByText("Aide automatique interdite à cette table.").waitFor();
+  // Grille par dizaines : 10 colonnes, case 0 vide, la deuxième ligne commence à 10.
+  const cols = await nbSheet.locator(".nb-grid").evaluate((g) => getComputedStyle(g).gridTemplateColumns.split(" ").length);
+  if (cols !== 10) throw new Error(`grille sur ${cols} colonnes`);
+  if ((await nbSheet.locator(".nb-grid > *").nth(10).textContent()).trim() !== "10") throw new Error("la ligne 2 ne commence pas à 10");
   await nbSheet.locator(".nb-tap").nth(4).click();
   await nbSheet.locator('.nb-tap[aria-pressed="true"]').waitFor();
   await nbSheet.locator(".nb-tap").nth(9).click();
@@ -142,6 +153,34 @@ try {
   await guest.screenshot({ path: `${SHOTS}9-fin-ordinateur.png` });
   await host.getByRole("button", { name: "Revanche" }).click();
   await host.getByRole("button", { name: "Lancer la partie" }).waitFor();
+
+  // Revanche en difficile, sans préparation : aucun indice, mes réponses restent affichées autour de mes balises.
+  await host.getByRole("button", { name: "Lancer la partie" }).click();
+  await sheet.getByRole("radiogroup", { name: "Difficulté" }).getByRole("radio", { name: "Difficile" }).click();
+  await sheet.getByRole("radiogroup", { name: "Temps de préparation" }).getByRole("radio", { name: "Aucun" }).click();
+  await guest.getByText(/^Schwer · 8 s · Vorbereitung keine/).waitFor();
+  await sheet.getByRole("button", { name: "Lancer la partie" }).click();
+  await host.getByRole("button", { name: /Situer/ }).waitFor();
+  if ((await host.locator(".code-hint").count()) !== 0) throw new Error("indices affichés en difficile");
+  await host.locator(".radar-tiles .tile").first().click();
+  await host.getByRole("button", { name: /Situer/ }).click();
+  await guest.locator(".my-tiles .hidden-tile").nth(2).click();
+  await guest.locator(".radar-tiles button.tile").first().click();
+  await guest.getByRole("button", { name: /Vergleichen/ }).click();
+  await host.locator(".my-tiles .situated-gap .tile.is-selected").waitFor({ timeout: 15000 });
+  await guest.locator(".sheet[open]").waitFor({ timeout: 15000 });
+  await guest.getByRole("button", { name: "Schließen" }).click();
+  await host.locator(".my-tiles .situated-gap .tile.is-selected").waitFor({ state: "detached", timeout: 6000 });
+  if ((await host.locator(".my-tiles .situated-gap .tile").count()) !== 1) throw new Error("signal situé disparu sur mobile en difficile");
+  await guest.locator(".my-tiles .beacon-marks .mark-cmp").waitFor({ timeout: 6000 });
+  // Un Écho de l'hôte reste sous la balise.
+  await host.locator(".my-tiles .hidden-tile").nth(0).click();
+  await host.getByRole("button", { name: /Écho/ }).click();
+  await host.locator(".sheet[open]").waitFor({ timeout: 15000 });
+  await host.getByRole("button", { name: "Fermer" }).click();
+  await host.locator(".my-tiles .beacon-marks .mark-echo").waitFor({ timeout: 15000 });
+  await host.screenshot({ path: `${SHOTS}10-difficile-mobile.png` });
+  await guest.screenshot({ path: `${SHOTS}11-difficile-ordinateur.png` });
   console.log("Parcours complet : OK");
   await browser.close();
 } catch (e) {
