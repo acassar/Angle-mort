@@ -156,7 +156,17 @@ class SoundEngine {
 
   play(cue: Cue): void {
     const ctx = this.ctx;
-    if (!ctx || !this.sfxBus || this.prefs.muted || this.prefs.sfx === 0 || this.hidden || ctx.state !== "running") return;
+    if (!ctx || !this.sfxBus || this.prefs.muted || this.prefs.sfx === 0 || this.hidden) return;
+    if (ctx.state !== "running") {
+      // Contexte en train de se réveiller (geste qui vient de le relancer) : le son part dès qu'il est prêt.
+      void ctx
+        .resume()
+        .then(() => {
+          if (ctx.state === "running") this.play(cue);
+        })
+        .catch(() => {});
+      return;
+    }
     const t = ctx.currentTime + 0.01;
     const s = (f: number, at: number, d: number, o: ToneOpts = {}) => this.tone(ctx, f, t + at, d, o);
     switch (cue) {

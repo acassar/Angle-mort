@@ -25,6 +25,8 @@ describe("sons de la partie", () => {
   it("annonce la nouvelle manche, la révélation et les annonces finales", () => {
     expect(viewCues(frame({ round: 1 }), frame({ round: 2 }))).toEqual(["round"]);
     expect(viewCues(frame(), frame({ revealing: true }))).toEqual(["reveal"]);
+    // Le dernier coup déclenche la révélation : un seul son.
+    expect(viewCues(frame({ acted: ["b"] }), frame({ acted: ["a", "b"], revealing: true }))).toEqual(["reveal"]);
     expect(viewCues(frame({ round: 20 }), frame({ round: 20, status: "final" }))).toEqual(["final"]);
   });
 
@@ -58,6 +60,9 @@ describe("sons de la partie", () => {
     expect(countdownCue(2, 1, true)).toBe("tickLast");
     expect(countdownCue(1, 0, true)).toBeNull();
     expect(countdownCue(4, 3, false)).toBeNull();
+    // Estimation qui remonte (vue reçue avec plus de retard) : pas de bip en double.
+    expect(countdownCue(4, 5, true)).toBeNull();
+    expect(countdownCue(5, 4, true)).toBe("tick");
   });
 });
 

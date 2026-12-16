@@ -45,10 +45,12 @@ export function viewCues(prev: CueFrame | null, next: CueFrame): Cue[] {
   if (v.status === "playing" && p.status !== "playing") cues.push("start");
   else if (v.status === "final" && p.status !== "final") cues.push("final");
   else if (v.status === "playing" && v.round > p.round) cues.push("round");
-  if (next.revealing && !prev.revealing) cues.push("reveal");
+  const revealStarts = next.revealing && !prev.revealing;
+  if (revealStarts) cues.push("reveal");
 
-  // Même manche : qui vient de jouer ?
-  if (v.round === p.round && v.status === p.status) {
+  // Même manche : qui vient de jouer ? (Pas au début de la révélation : le dernier coup se confond
+  // avec elle et la réponse arrive au même instant, on ne superpose pas trois sons.)
+  if (!revealStarts && v.round === p.round && v.status === p.status) {
     const before = new Map(p.players.map((x) => [x.id, x.hasActed]));
     const fresh = v.players.filter((x) => x.hasActed && before.get(x.id) === false);
     if (fresh.some((x) => x.id === v.me)) cues.push("send");
@@ -67,7 +69,8 @@ export function announceCue(event: PublicEvent, me: string | null): Cue {
 export const COUNTDOWN_FROM = 5;
 
 export function countdownCue(prevSecs: number | null, secs: number, active: boolean): Cue | null {
-  if (!active || secs === prevSecs || secs < 1 || secs > COUNTDOWN_FROM) return null;
+  // Seulement quand le compte descend : une vue reçue avec plus de retard peut faire remonter l'estimation d'une seconde.
+  if (!active || (prevSecs !== null && secs >= prevSecs) || secs < 1 || secs > COUNTDOWN_FROM) return null;
   return secs === 1 ? "tickLast" : "tick";
 }
 
