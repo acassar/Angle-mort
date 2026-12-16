@@ -65,6 +65,8 @@ export interface Timing {
   graceMs: number;
   /** Pause après la clôture d'une manche jouée, le temps de voir sa réponse se placer. */
   revealMs: number;
+  /** Temps de préparation par défaut d'un nouveau salon (l'hôte peut le changer). */
+  prepMs: number;
 }
 
 const COLORS: readonly string[] = PLAYER_COLORS;
@@ -74,7 +76,7 @@ type Delayed = { clear(): void };
 
 export class GameRoom extends Room {
   /** Réglages de temps ; les tests les raccourcissent. */
-  static timing: Timing = { roundMs: 30_000, finalMs: 30_000, botMinMs: 1_500, botMaxMs: 6_000, reconnectSeconds: 60, tourMaxMs: 180_000, graceMs: 1_000, revealMs: 3_000 };
+  static timing: Timing = { roundMs: 30_000, finalMs: 30_000, botMinMs: 1_500, botMaxMs: 6_000, reconnectSeconds: 60, tourMaxMs: 180_000, graceMs: 1_000, revealMs: 3_000, prepMs: 20_000 };
 
   override maxClients = MAX_SEATS;
   private seats: Seat[] = [];
@@ -85,6 +87,8 @@ export class GameRoom extends Room {
   private deadline: number | null = null;
   /** Pendant la pause de révélation : la vue de chaque joueur figée sur la manche qui vient de se clore. */
   private revealViews: Map<PlayerId, PlayerView> | null = null;
+  /** Temps de préparation avant la première manche : joueurs déjà prêts. Null hors préparation. */
+  private preparing: Set<PlayerId> | null = null;
   private roundTimer: Delayed | null = null;
   /** Temps restant de la phase quand le chrono est suspendu par une visite guidée. */
   private pausedMs: number | null = null;
@@ -96,7 +100,7 @@ export class GameRoom extends Room {
   override async onCreate(): Promise<void> {
     this.roomId = await uniqueRoomCode();
     this.autoDispose = true;
-    this.settings = { ...DEFAULT_SETTINGS, roundSeconds: GameRoom.timing.roundMs / 1000 };
+    this.settings = { ...DEFAULT_SETTINGS, roundSeconds: GameRoom.timing.roundMs / 1000, prepSeconds: GameRoom.timing.prepMs / 1000 };
 
     this.onMessage("profile", (client, msg: { name?: unknown; color?: unknown; avatar?: unknown }) => {
       const seat = this.seatOf(client);
@@ -141,6 +145,12 @@ export class GameRoom extends Room {
       if (this.seats.length < 2) return this.fail(client, "not_enough_players");
       this.startGame();
     });
+    this.onMessage("ready", (client) => {
+      const seat = this.seatOf(client);
+      if (!seat || !this.preparing) return;
+      this.preparing.add(seat.id);
+      if (!this.endPrepIfReady()) this.sendViews();
+    });
     this.onMessage("backToLobby", (client) => {
       if (!this.isHost(client) || this.status !== "ended") return this.fail(client, "not_allowed");
       this.backToLobby();
@@ -149,6 +159,7 @@ export class GameRoom extends Room {
       const seat = this.seatOf(client);
       if (!seat || !this.game) return this.fail(client, "not_playing");
       if (this.revealViews) return this.fail(client, "round_closing");
+      if (this.preparing) return this.fail(client, "preparing");
       if (this.guard(client, () => submitAction(this.game!, seat.id, msg as never))) this.afterChange();
     });
     this.onMessage("tour", (client, msg: { active?: unknown }) => {
@@ -160,6 +171,7 @@ export class GameRoom extends Room {
       const seat = this.seatOf(client);
       if (!seat || !this.game) return this.fail(client, "not_playing");
       if (this.revealViews) return this.fail(client, "round_closing");
+      if (this.preparing) return this.fail(client, "preparing");
       this.guard(client, () => this.doAnnounce(seat, msg?.guess as Guess));
     });
   }
@@ -223,6 +235,7 @@ export class GameRoom extends Room {
     }
     this.syncLock();
     this.sendLobby();
+    this.endPrepIfReady();
   }
 
   override onDispose(): void {
@@ -248,7 +261,34 @@ export class GameRoom extends Room {
     }
     this.syncLock();
     this.sendLobby();
+    const prepMs = this.settings.prepSeconds * 1000;
+    if (prepMs > 0) this.beginPrep(prepMs);
+    else this.beginPhase();
+  }
+
+  /** Temps de préparation : le chrono tourne, chacun peut rayer sa grille, personne n'agit encore. */
+  private beginPrep(ms: number): void {
+    this.clearTimers();
+    this.preparing = new Set(this.seats.filter((s) => s.bot && !s.replaced).map((s) => s.id));
+    this.pausedMs = null;
+    if (this.anyTouring()) {
+      this.deadline = null;
+      this.pausedMs = ms;
+    } else this.startClock(ms);
+    this.sendViews();
+  }
+
+  /**
+   * Clôt la préparation dès que chaque humain s'est déclaré prêt. Renvoie vrai si la manche 1 démarre.
+   * Un joueur en cours de reconnexion n'est pas prêt ; parti pour de bon, un bot le remplace et ne bloque plus.
+   */
+  private endPrepIfReady(): boolean {
+    const ready = this.preparing;
+    if (!ready || this.status !== "playing") return false;
+    if (!this.seats.every((s) => s.bot !== null || ready.has(s.id))) return false;
+    this.preparing = null;
     this.beginPhase();
+    return true;
   }
 
   /** Démarre le chrono de la manche (ou des annonces finales) et réveille les bots. */
@@ -331,6 +371,10 @@ export class GameRoom extends Room {
   private closePhase(): void {
     const game = this.game;
     if (!game) return;
+    if (this.preparing) {
+      this.preparing = null;
+      return this.beginPhase();
+    }
     if (game.status === "playing") {
       // Vues figées sur la manche close, envoyées pendant la révélation.
       const frozen = new Map(this.seats.map((s) => [s.id, playerView(game, s.id)] as const));
@@ -388,7 +432,7 @@ export class GameRoom extends Room {
   private botTurn(seat: Seat, attempt = 0): void {
     const game = this.game;
     if (!game || !seat.bot || game.status === "ended") return;
-    if (this.revealViews) return;
+    if (this.revealViews || this.preparing) return;
     const decision = seat.bot.decide(playerView(game, seat.id));
     try {
       if (decision.guess) this.doAnnounce(seat, decision.guess);
@@ -438,6 +482,7 @@ export class GameRoom extends Room {
 
   private clearTimers(): void {
     this.revealViews = null;
+    this.preparing = null;
     this.roundTimer?.clear();
     this.roundTimer = null;
     for (const t of this.botTimers) t.clear();
@@ -505,7 +550,7 @@ export class GameRoom extends Room {
       botLevel: s.replaced ? null : s.botLevel,
       connected: s.bot !== null || s.client !== null,
     }));
-    return { code: this.roomId, hostId: this.hostId, status: this.status, players, settings: this.settings, roundSeconds: this.roundMs() / 1000, finalSeconds: this.finalMs() / 1000 };
+    return { code: this.roomId, hostId: this.hostId, status: this.status, players, settings: this.settings, roundSeconds: this.roundMs() / 1000, finalSeconds: this.finalMs() / 1000, prepSeconds: this.settings.prepSeconds };
   }
 
   private sendLobby(): void {
@@ -521,6 +566,9 @@ export class GameRoom extends Room {
       remainingMs: frozen ? 0 : this.displayedRemaining(),
       pausedMs: this.pausedMs,
       revealing: frozen !== undefined,
+      preparing: this.preparing
+        ? { ready: [...this.preparing], waitingFor: this.seats.filter((s) => s.bot === null).map((s) => s.id) }
+        : null,
       ranking: game.status === "ended" ? ranking(game) : null,
     };
     seat.client.send("view", msg);

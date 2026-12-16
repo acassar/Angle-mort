@@ -48,6 +48,7 @@ export function App() {
         onAction={c.send.action}
         onAnnounce={c.send.announce}
         onTour={c.send.tour}
+        onReady={c.send.ready}
         onDismissAnswer={c.dismissAnswer}
         onBackToLobby={c.send.backToLobby}
         onLeave={c.leave}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { SETTING_CHOICES, type GameSettings } from "@angle-mort/protocol";
+import { DIFFICULTIES, SETTING_CHOICES, type GameSettings } from "@angle-mort/protocol";
 import { useI18n, type T } from "../i18n";
 import { Dialog } from "./Dialog";
 
@@ -8,8 +8,9 @@ type NumberKey = keyof typeof SETTING_CHOICES;
 /** Résumé d'une ligne des réglages, pour la carte du salon. */
 export function settingsSummary(t: T, s: GameSettings): string {
   return t("set.summary", {
+    difficulty: t(`set.diff.${s.difficulty}`),
     round: s.roundSeconds,
-    help: t(s.autoHelp ? "set.allowed" : "set.forbidden"),
+    prep: s.prepSeconds > 0 ? t("set.seconds", { n: s.prepSeconds }) : t("set.none").toLowerCase(),
     echoes: s.echoes,
     misses: s.maxMisses,
     rounds: s.maxRounds,
@@ -68,21 +69,27 @@ export function SettingsDialog({
   return (
     <Dialog title={t("set.title")} onClose={onClose}>
       {!editable && <p className="muted small set-note">{t("set.hostOnly")}</p>}
+      <fieldset className="set-group" disabled={!editable}>
+        <legend className="label-caps">{t("set.difficulty")}</legend>
+        <div className="seg" role="radiogroup" aria-label={t("set.difficulty")}>
+          {DIFFICULTIES.map((d) => (
+            <button
+              key={d}
+              type="button"
+              role="radio"
+              aria-checked={settings.difficulty === d}
+              className={`seg-btn${settings.difficulty === d ? " is-on" : ""}`}
+              disabled={!editable}
+              onClick={() => onChange({ difficulty: d })}
+            >
+              {t(`set.diff.${d}`)}
+            </button>
+          ))}
+        </div>
+        <span className="muted small">{t(`set.diffHint.${settings.difficulty}`)}</span>
+      </fieldset>
       {choice("roundSeconds", t("set.round"), (n) => t("set.seconds", { n }))}
-      <label className={`card switch-row${editable ? "" : " is-disabled"}`}>
-        <span>
-          <strong>{t("set.autoHelp")}</strong>
-          <span className="muted small block">{t("set.autoHelpHint")}</span>
-        </span>
-        <input
-          type="checkbox"
-          role="switch"
-          className="switch"
-          checked={settings.autoHelp}
-          disabled={!editable}
-          onChange={(e) => onChange({ autoHelp: e.target.checked })}
-        />
-      </label>
+      {choice("prepSeconds", t("set.prep"), (n) => (n === 0 ? t("set.none") : t("set.seconds", { n })))}
       {choice("echoes", t("set.echoes"))}
       {choice("maxMisses", t("set.misses"))}
       {choice("maxRounds", t("set.rounds"))}

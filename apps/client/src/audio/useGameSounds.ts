@@ -17,7 +17,7 @@ function remainingSecs(msg: GameMessage): number | null {
 export function useGameSounds(msg: GameMessage): void {
   const prev = useRef<CueFrame | null>(null);
   useEffect(() => {
-    const next: CueFrame = { view: msg.view, revealing: msg.revealing };
+    const next: CueFrame = { view: msg.view, revealing: msg.revealing, preparing: msg.preparing != null };
     for (const cue of viewCues(prev.current, next)) sound.play(cue);
     prev.current = next;
   }, [msg]);
@@ -33,7 +33,8 @@ export function useGameSounds(msg: GameMessage): void {
       const v = m.view;
       const me = v.players.find((p) => p.id === v.me);
       const secs = remainingSecs(m);
-      const live = !m.revealing && secs !== null && (v.status === "playing" || v.status === "final");
+      // Pas de compte à rebours ni de tension pendant la préparation : personne ne doit encore jouer.
+      const live = !m.revealing && m.preparing == null && secs !== null && (v.status === "playing" || v.status === "final");
       const mustAct = v.status === "final" ? v.canAnnounce : v.canAct && !me?.hasActed;
       const cue = live ? countdownCue(last, secs, mustAct) : null;
       if (cue) sound.play(cue);

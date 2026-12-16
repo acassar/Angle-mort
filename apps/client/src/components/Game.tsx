@@ -1,13 +1,13 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { autoStruck, beaconHints, commonKnowledge, type Action, type Guess, type PlayerView, type Signal } from "@angle-mort/engine";
-import type { LobbyMessage } from "@angle-mort/protocol";
+import { allowsAutoHelp, showsHints, type LobbyMessage } from "@angle-mort/protocol";
 import type { GameMessage } from "../net";
 import { useI18n } from "../i18n";
 import { answerText } from "../format";
 import type { Answer } from "@angle-mort/engine";
 import { Dialog } from "./Dialog";
 import { ICONS, Icon } from "./Icons";
-import { HiddenTile, Tile } from "./Tiles";
+import { BeaconMarks, HiddenTile, Tile } from "./Tiles";
 import { NotebookPanel } from "./Notebook";
 import { CodeHint } from "./Hint";
 import { DecodeDialog } from "./Decode";
@@ -83,6 +83,7 @@ export function Game({
   onAction,
   onAnnounce,
   onTour,
+  onReady,
   onDismissAnswer,
   onBackToLobby,
   onLeave,
@@ -93,6 +94,7 @@ export function Game({
   onAction: (a: Action) => void;
   onAnnounce: (g: Guess) => void;
   onTour: (active: boolean) => void;
+  onReady: () => void;
   onDismissAnswer: () => void;
   onBackToLobby: () => void;
   onLeave: () => void;
@@ -100,7 +102,10 @@ export function Game({
   const { t } = useI18n();
   const view = msg.view;
   const [helpPref, setHelp] = useHelp();
-  const helpAllowed = lobby.settings?.autoHelp !== false;
+  const difficulty = lobby.settings?.difficulty ?? "facile";
+  const helpAllowed = allowsAutoHelp(difficulty);
+  // En difficile, aucun indice : ni sous mes balises, ni sous les codes adverses, ni pour préremplir l'annonce.
+  const hintsOn = showsHints(difficulty);
   const help = helpAllowed && helpPref;
   const [marks, toggleMark] = useMarks(lobby.code);
   const [signal, setSignal] = useState<number | null>(null);
@@ -137,6 +142,8 @@ export function Game({
   const me = view.players.find((p) => p.id === view.me)!;
   const acted = me.hasActed;
   const revealing = msg.revealing;
+  const preparing = msg.preparing ?? null;
+  const iAmReady = preparing?.ready.includes(view.me) ?? false;
 
   // Réponse de Situer : pas de fenêtre, le signal vient se ranger dans ma file jusqu'à la manche suivante.
   const [placed, setPlaced] = useState<{ signal: number; below: number; round: number } | null>(null);
@@ -158,7 +165,9 @@ export function Game({
     () => situatedByGap(placed ? [...view.myAnswers, { kind: "situer", ...placed }] : view.myAnswers, view.myBeacons.length),
     [view.myAnswers, view.myBeacons.length, placed],
   );
-  const hasSituated = desktop && situated.some((g) => g.length > 0);
+  // En difficile, la trace reste aussi sur mobile : c'est tout ce qu'il reste pour raisonner.
+  const keepTrail = desktop || !hintsOn;
+  const hasSituated = keepTrail && situated.some((g) => g.length > 0);
 
   // Le signal glisse depuis le radar jusqu'à sa place.
   const placedRef = useRef<HTMLDivElement>(null);
@@ -200,14 +209,16 @@ export function Game({
   const paused = msg.pausedMs !== null && msg.pausedMs !== undefined;
   // Compté depuis la réception, sur l'horloge locale : insensible au décalage d'horloge avec le serveur.
   const remaining = paused ? msg.pausedMs! : msg.remainingMs !== null ? Math.max(0, msg.remainingMs - (now - msg.receivedAt)) : 0;
-  const total = (view.status === "final" ? lobby.finalSeconds : lobby.roundSeconds) * 1000;
+  const total = (preparing ? (lobby.prepSeconds ?? 0) : view.status === "final" ? lobby.finalSeconds : lobby.roundSeconds) * 1000;
   const pct = Math.min(100, (remaining / total) * 100);
   const secs = Math.ceil(remaining / 1000);
   const timer = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
   const others = view.players.filter((p) => p.id !== view.me);
   const actedCount = view.players.filter((p) => p.hasActed).length;
   const activeCount = view.players.filter((p) => !p.eliminated && p.decodedAtRound === null && !p.jammed).length;
-  const canPick = view.canAct && !acted && !revealing;
+  const canPick = view.canAct && !acted && !revealing && !preparing;
+  const humans = preparing?.waitingFor.length ?? 0;
+  const readyHumans = preparing ? preparing.waitingFor.filter((id) => preparing.ready.includes(id)).length : 0;
   const fresh = view.radar[view.radar.length - 1];
 
   const send = (a: Action) => {
@@ -219,7 +230,7 @@ export function Game({
   // Ce qui s'affiche dans l'intervalle `below` de ma file : sur mobile, seulement le signal de la manche ;
   // sur ordinateur, tous ceux que j'ai situés, le dernier en surbrillance.
   const gap = (below: number) => {
-    if (!desktop) return placed?.below === below ? <PlacedSignal ref={placedRef} signal={view.signals[placed.signal]!} /> : null;
+    if (!keepTrail) return placed?.below === below ? <PlacedSignal ref={placedRef} signal={view.signals[placed.signal]!} /> : null;
     const list = situated[below] ?? [];
     if (list.length === 0) return null;
     return (
@@ -240,7 +251,8 @@ export function Game({
   };
 
   let status: string;
-  if (placed) status = answerText(t, { kind: "situer", ...placed });
+  if (preparing) status = iAmReady ? t("game.readyWait", { n: readyHumans, total: humans }) : t("game.prepHint");
+  else if (placed) status = answerText(t, { kind: "situer", ...placed });
   else if (revealing) status = t("game.revealing");
   else if (me.decodedAtRound !== null) status = t("game.decoded");
   else if (me.eliminated) status = t("game.eliminated");
@@ -260,7 +272,7 @@ export function Game({
         </button>
         <div className="timer">
           <div className="timer-label">
-            {view.status === "final" ? t("game.final") : t("game.round", { n: view.round, max: view.config.maxRounds })} ·{" "}
+            {preparing ? t("game.prep") : view.status === "final" ? t("game.final") : t("game.round", { n: view.round, max: view.config.maxRounds })} ·{" "}
             <span className="accent">{timer}</span>
             {paused && <span className="timer-paused"> · {t("game.paused")}</span>}
           </div>
@@ -291,7 +303,7 @@ export function Game({
                     return (
                       <div key={n} className="opp-tile">
                         <Tile signal={view.signals[n]!} size="s" />
-                        {h && p.decodedAtRound === null && !p.eliminated && <CodeHint hint={h} size="s" />}
+                        {hintsOn && h && p.decodedAtRound === null && !p.eliminated && <CodeHint hint={h} size="s" />}
                       </div>
                     );
                   })}
@@ -347,7 +359,8 @@ export function Game({
                     freq={b.freq}
                     position={b.position}
                     n={b.n}
-                    hint={myHints[b.position]}
+                    hint={hintsOn ? myHints[b.position] : undefined}
+                    marks={hintsOn ? undefined : <BeaconMarks answers={view.myAnswers} position={b.position} signals={view.signals} />}
                     selected={beacon === b.position}
                     onClick={canPick ? () => setBeacon(beacon === b.position ? null : b.position) : undefined}
                   />
@@ -361,7 +374,11 @@ export function Game({
             <p className="status-line" role="status">
               {status}
             </p>
-            {view.status === "playing" && (
+            {preparing ? (
+              <button type="button" className="btn btn-primary ready-btn" disabled={iAmReady} onClick={onReady}>
+                {t("game.ready")}
+              </button>
+            ) : view.status === "playing" && (
               <div className="action-row">
                 <button type="button" className="action-btn" disabled={!canPick || signal === null} onClick={() => send({ kind: "situer", signal: signal! })}>
                   <Icon d={ICONS.situer} size={18} />
@@ -385,20 +402,20 @@ export function Game({
                 </button>
               </div>
             )}
-            <button type="button" className="btn btn-warn decode-btn" disabled={!view.canAnnounce || revealing} onClick={() => setPanel("decode")}>
+            <button type="button" className="btn btn-warn decode-btn" disabled={!view.canAnnounce || revealing || preparing !== null} onClick={() => setPanel("decode")}>
               {t("game.decode")}
             </button>
           </footer>
         </div>
 
         <aside className="side-notebook">
-          <NotebookPanel view={view} help={help} helpAllowed={helpAllowed} onHelp={setHelp} auto={auto} marks={marks} onMark={toggleMark} hints={myHints} />
+          <NotebookPanel view={view} help={help} helpAllowed={helpAllowed} onHelp={setHelp} auto={auto} marks={marks} onMark={toggleMark} hints={hintsOn ? myHints : null} />
         </aside>
       </div>
 
       {panel === "notebook" && (
         <Dialog title={t("nb.title")} onClose={() => setPanel("none")}>
-          <NotebookPanel view={view} help={help} helpAllowed={helpAllowed} onHelp={setHelp} auto={auto} marks={marks} onMark={toggleMark} hints={myHints} />
+          <NotebookPanel view={view} help={help} helpAllowed={helpAllowed} onHelp={setHelp} auto={auto} marks={marks} onMark={toggleMark} hints={hintsOn ? myHints : null} />
           <button type="button" className="btn btn-ghost" onClick={() => setPanel("none")}>
             {t("nb.back")}
           </button>
@@ -407,7 +424,7 @@ export function Game({
       {panel === "decode" && (
         <DecodeDialog
           view={view}
-          prefill={myHints.map((h) => (h.candidates.length === 1 ? h.candidates[0]! : null))}
+          prefill={myHints.map((h) => (hintsOn && h.candidates.length === 1 ? h.candidates[0]! : null))}
           onSubmit={(g) => {
             onAnnounce(g);
             setPanel("none");
