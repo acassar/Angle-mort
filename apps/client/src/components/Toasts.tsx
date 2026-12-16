@@ -35,9 +35,11 @@ export function Toasts({ notices, lobby, onDismiss }: { notices: Notice[]; lobby
         return t(n.result.eliminated ? "result.out" : "result.miss", { n: n.result.correct });
     }
   };
+  // Sur l'écran de fin, le classement dit déjà qui a décodé : on ne garde que les erreurs, qui sinon masqueraient le titre.
+  const shown = lobby?.status === "ended" ? notices.filter((n) => n.kind === "error") : notices;
   return (
     <div className="toasts" aria-live="polite">
-      {notices.map((n) => (
+      {shown.map((n) => (
         <Toast key={n.id} id={n.id} kind={n.kind} text={text(n)} onDismiss={onDismiss} />
       ))}
     </div>
