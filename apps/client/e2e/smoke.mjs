@@ -106,6 +106,16 @@ try {
   await guest.getByRole("button", { name: "Schließen" }).click();
   await host.locator(".my-tiles .placed-signal").waitFor({ state: "detached", timeout: 6000 });
 
+  // Sur ordinateur, le signal situé reste entre les balises après la fin de la manche.
+  await guest.locator(".radar-tiles button.tile").first().click();
+  await guest.getByRole("button", { name: /Orten/ }).click();
+  await guest.locator(".my-tiles .situated-gap .tile.is-selected").waitFor({ timeout: 15000 });
+  await guest.waitForTimeout(800);
+  await guest.screenshot({ path: `${SHOTS}5c-situe-ordinateur.png` });
+  await guest.locator(".my-tiles .situated-gap .tile.is-selected").waitFor({ state: "detached", timeout: 6000 });
+  if ((await guest.locator(".my-tiles .situated-gap .tile").count()) !== 1) throw new Error("signal situé disparu sur ordinateur");
+  await guest.screenshot({ path: `${SHOTS}5d-situe-garde.png` });
+
   await host.getByRole("button", { name: "Carnet" }).click();
   // Aide interdite : pas d'interrupteur, on raye les numéros à la main.
   const nbSheet = host.locator(".sheet[open]");

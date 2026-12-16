@@ -238,6 +238,10 @@ button.hidden-tile { cursor: pointer; }
   .hidden-tile { width: 88px; height: 100px; }
   .my-tiles.has-placed { gap: 24px; }
   .my-tiles.has-placed .hidden-tile { width: 88px; }
+  /* Signaux situés : ils restent entre mes balises toute la partie */
+  .my-tiles.has-situated { gap: 14px; justify-content: center; }
+  .situated-gap { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); gap: 6px; align-self: flex-start; padding-top: 4px; }
+  .situated-signal .tile:not(.is-selected) { opacity: 0.85; }
   .actions { width: 100%; max-width: 560px; align-self: center; padding-bottom: 0; }
   .side-notebook { display: block; width: 320px; }
   .nb-grid { grid-template-columns: repeat(9, minmax(0, 1fr)); }
