@@ -75,6 +75,26 @@ describe("indices sous les balises", () => {
     expect(r3!.candidates).toEqual([6]);
   });
 
+  it("applique les réponses aux indices, à partir de la seule grille rayée", () => {
+    // 1..16, fréquences en boucle rouge, ambre, vert, bleu ; phases n % 3.
+    const freqs = ["rouge", "ambre", "vert", "bleu"] as const;
+    const table = [{ n: 0, freq: "rouge", phase: 0 }, ...Array.from({ length: 16 }, (_, i) => ({ n: i + 1, freq: freqs[i % 4]!, phase: (i + 1) % 3 }))] as Signal[];
+    const file = ["rouge", "ambre", "vert", "bleu"] as const;
+    // Sans réponse : rien de rayé, tout reste possible dans l'ordre de la file.
+    expect(beaconHints(file, table, new Set()).map((h) => h.candidates)).toEqual([[1, 5, 9, 13], [2, 6, 10, 14], [3, 7, 11, 15], [4, 8, 12, 16]]);
+    // « Le 12 est plus grand que toutes tes balises » et « Ta 2e balise est paire » (toutes les ambres sont paires ici : on prend la 3e, impaire).
+    const hints = beaconHints(file, table, new Set(), [
+      { kind: "situer", signal: 12, below: 4 },
+      { kind: "echo", beacon: 2, even: false },
+    ]);
+    expect(Math.max(...hints.flatMap((h) => h.candidates))).toBeLessThan(12);
+    expect(hints[2]!.parity).toBe("odd");
+    expect(hints[3]!.candidates).toEqual([4, 8]);
+    // Un numéro rayé à tort compte quand même : rayer le 1 et le 5 retire ces rouges, même si c'est faux.
+    const struck = beaconHints(file, table, new Set([1, 5]), [{ kind: "situer", signal: 16, below: 4 }]);
+    expect(struck.map((h) => h.candidates)).toEqual([[9], [10], [11], [12]]);
+  });
+
   it("l'aide automatique raye exactement ce que le carnet exclut, et l'intersection commune exclut sa propre file", () => {
     const s = createGame(["a", "b", "c"], 7);
     const v = playerView(s, "a");
