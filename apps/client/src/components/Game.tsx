@@ -14,6 +14,8 @@ import { DecodeDialog } from "./Decode";
 import { Results } from "./Results";
 import { Coach, TUTO_KEY } from "./Coach";
 import { Avatar } from "./Avatar";
+import { SoundDialog } from "./SoundControl";
+import { useGameSounds } from "../audio/useGameSounds";
 
 function useNow(active: boolean) {
   const [now, setNow] = useState(Date.now());
@@ -87,11 +89,12 @@ export function Game({
   const [marks, toggleMark] = useMarks(lobby.code);
   const [signal, setSignal] = useState<number | null>(null);
   const [beacon, setBeacon] = useState<number | null>(null);
-  const [panel, setPanel] = useState<"none" | "notebook" | "decode" | "menu">("none");
+  const [panel, setPanel] = useState<"none" | "notebook" | "decode" | "menu" | "sound">("none");
   const [tour, setTour] = useState(() => !localStorage.getItem(TUTO_KEY));
   // L'étape vit ici : ouvrir un panneau masque la visite sans la faire repartir de zéro.
   const [tourStep, setTourStep] = useState(0);
   const now = useNow(view.status !== "ended");
+  useGameSounds(msg);
   const names = useMemo(() => new Map(lobby.players.map((p) => [p.id, p])), [lobby]);
   // L'aide automatique ne fait que rayer la grille. Les indices des balises partent de la grille rayée
   // (à la main ou automatiquement, jamais de la vérité) et appliquent toujours mes réponses.
@@ -377,6 +380,9 @@ export function Game({
           >
             {t("tuto.replay")}
           </button>
+          <button type="button" className="btn btn-soft" onClick={() => setPanel("sound")}>
+            {t("sound.title")}
+          </button>
           <button type="button" className="btn btn-warn" onClick={onLeave}>
             {t("lobby.leave")}
           </button>
@@ -385,6 +391,7 @@ export function Game({
           </button>
         </Dialog>
       )}
+      {panel === "sound" && <SoundDialog onClose={() => setPanel("none")} />}
       {tour && panel === "none" && <Coach step={tourStep} onStep={setTourStep} onDone={() => setTour(false)} />}
       {lastAnswer && lastAnswer.kind !== "situer" && panel === "none" && !tour && <AnswerSheet answer={lastAnswer} view={view} onClose={onDismissAnswer} />}
     </main>

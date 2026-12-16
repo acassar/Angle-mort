@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { LANGS, useI18n, type Lang } from "../i18n";
 import { RadarLogo } from "./Icons";
 import { RulesDialog } from "./Rules";
+import { SoundButton } from "./SoundControl";
 
 const LANG_LABEL: Record<Lang, string> = { fr: "Français", en: "English", de: "Deutsch" };
 
@@ -43,6 +44,7 @@ export function Home({
             ))}
           </select>
         </label>
+        <SoundButton />
       </div>
       <div className="home-hero">
         <RadarLogo />
