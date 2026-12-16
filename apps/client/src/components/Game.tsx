@@ -214,8 +214,8 @@ export function Game({
   const actedCount = view.players.filter((p) => p.hasActed).length;
   const activeCount = view.players.filter((p) => !p.eliminated && p.decodedAtRound === null && !p.jammed).length;
   const canPick = view.canAct && !acted && !revealing && !preparing;
-  const humans = lobby.players.filter((p) => !p.isBot && p.connected).length;
-  const readyHumans = preparing ? lobby.players.filter((p) => !p.isBot && p.connected && preparing.ready.includes(p.id)).length : 0;
+  const humans = preparing?.waitingFor.length ?? 0;
+  const readyHumans = preparing ? preparing.waitingFor.filter((id) => preparing.ready.includes(id)).length : 0;
   const fresh = view.radar[view.radar.length - 1];
 
   const send = (a: Action) => {

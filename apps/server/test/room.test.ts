@@ -272,6 +272,7 @@ describe("partie", () => {
     host.room.send("ready", {});
     const half = await guest.rec.next<ViewMessage>("view", (m) => m.preparing?.ready.includes(host.room.sessionId) ?? false);
     expect(half.preparing!.ready).toHaveLength(2);
+    expect(half.preparing!.waitingFor).toEqual([host.room.sessionId, guest.room.sessionId]);
     guest.room.send("ready", {});
     const round = await host.rec.next<ViewMessage>("view", (m) => m.preparing === null);
     expect(round.remainingMs).toBeGreaterThan(1_000);

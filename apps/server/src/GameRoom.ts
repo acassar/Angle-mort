@@ -203,7 +203,6 @@ export class GameRoom extends Room {
       this.setTouring(seat, false);
     }
     this.sendLobby();
-    this.endPrepIfReady();
     await this.allowReconnection(client, GameRoom.timing.reconnectSeconds);
   }
 
@@ -279,11 +278,14 @@ export class GameRoom extends Room {
     this.sendViews();
   }
 
-  /** Clôt la préparation dès que chaque joueur présent s'est déclaré prêt. Renvoie vrai si la manche 1 démarre. */
+  /**
+   * Clôt la préparation dès que chaque humain s'est déclaré prêt. Renvoie vrai si la manche 1 démarre.
+   * Un joueur en cours de reconnexion n'est pas prêt ; parti pour de bon, un bot le remplace et ne bloque plus.
+   */
   private endPrepIfReady(): boolean {
     const ready = this.preparing;
     if (!ready || this.status !== "playing") return false;
-    if (!this.seats.every((s) => s.bot !== null || s.client === null || ready.has(s.id))) return false;
+    if (!this.seats.every((s) => s.bot !== null || ready.has(s.id))) return false;
     this.preparing = null;
     this.beginPhase();
     return true;
@@ -564,7 +566,9 @@ export class GameRoom extends Room {
       remainingMs: frozen ? 0 : this.displayedRemaining(),
       pausedMs: this.pausedMs,
       revealing: frozen !== undefined,
-      preparing: this.preparing ? { ready: [...this.preparing] } : null,
+      preparing: this.preparing
+        ? { ready: [...this.preparing], waitingFor: this.seats.filter((s) => s.bot === null).map((s) => s.id) }
+        : null,
       ranking: game.status === "ended" ? ranking(game) : null,
     };
     seat.client.send("view", msg);

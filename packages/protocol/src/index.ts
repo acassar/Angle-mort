@@ -102,9 +102,13 @@ export interface ViewMessage {
   readonly revealing: boolean;
   /**
    * Temps de préparation avant la première manche : on peut rayer sa grille, pas encore agir.
-   * Liste des joueurs qui se sont déclarés prêts (la manche démarre dès que tous les humains le sont), sinon null.
+   * Joueurs déjà prêts et humains attendus (la manche démarre dès que tous le sont), sinon null.
    */
-  readonly preparing: { readonly ready: readonly PlayerId[] } | null;
+  readonly preparing: {
+    readonly ready: readonly PlayerId[];
+    /** Humains dont la manche attend le « prêt » (les bots et les joueurs remplacés n'en font pas partie). */
+    readonly waitingFor: readonly PlayerId[];
+  } | null;
   readonly ranking: readonly RankingEntry[] | null;
 }
 
