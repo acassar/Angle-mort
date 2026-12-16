@@ -16,6 +16,22 @@ import { Coach, TUTO_KEY } from "./Coach";
 import { Avatar } from "./Avatar";
 import { SoundDialog } from "./SoundControl";
 import { useGameSounds } from "../audio/useGameSounds";
+import { situatedByGap } from "../situated";
+
+/** Vrai tant que la requête média correspond (mise en page ordinateur, par exemple). */
+export function useMedia(query: string): boolean {
+  const get = () => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(query).matches;
+  const [match, setMatch] = useState(get);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia(query);
+    const on = () => setMatch(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, [query]);
+  return match;
+}
 
 function useNow(active: boolean) {
   const [now, setNow] = useState(Date.now());
@@ -135,6 +151,15 @@ export function Game({
     if (placed && (view.round !== placed.round || view.status !== "playing")) setPlaced(null);
   }, [view.round, view.status, placed]);
 
+  // Sur ordinateur, chaque signal situé reste à sa place entre mes balises jusqu'à la fin de la partie.
+  const desktop = useMedia("(min-width: 1024px)");
+  // La réponse de la manche arrive avant la vue qui la contient : on l'ajoute tant qu'elle est affichée.
+  const situated = useMemo(
+    () => situatedByGap(placed ? [...view.myAnswers, { kind: "situer", ...placed }] : view.myAnswers, view.myBeacons.length),
+    [view.myAnswers, view.myBeacons.length, placed],
+  );
+  const hasSituated = desktop && situated.some((g) => g.length > 0);
+
   // Le signal glisse depuis le radar jusqu'à sa place.
   const placedRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -189,6 +214,29 @@ export function Game({
     onAction(a);
     setSignal(null);
     setBeacon(null);
+  };
+
+  // Ce qui s'affiche dans l'intervalle `below` de ma file : sur mobile, seulement le signal de la manche ;
+  // sur ordinateur, tous ceux que j'ai situés, le dernier en surbrillance.
+  const gap = (below: number) => {
+    if (!desktop) return placed?.below === below ? <PlacedSignal ref={placedRef} signal={view.signals[placed.signal]!} /> : null;
+    const list = situated[below] ?? [];
+    if (list.length === 0) return null;
+    return (
+      <div className="situated-gap" aria-label={t("game.situatedHere")}>
+        {list.map((n) =>
+          placed?.signal === n ? (
+            <div key={n} className="situated-signal" ref={placedRef}>
+              <Tile signal={view.signals[n]!} size="s" selected />
+            </div>
+          ) : (
+            <div key={n} className="situated-signal">
+              <Tile signal={view.signals[n]!} size="s" />
+            </div>
+          ),
+        )}
+      </div>
+    );
   };
 
   let status: string;
@@ -291,10 +339,10 @@ export function Game({
               <h2 className="h3">{t("game.myCode")}</h2>
               <span className="muted small">{t("game.echoHint", { n: me.echoLeft })}</span>
             </div>
-            <div className={`my-tiles${placed ? " has-placed" : ""}`}>
+            <div className={`my-tiles${placed ? " has-placed" : ""}${hasSituated ? " has-situated" : ""}`}>
               {view.myBeacons.map((b) => (
                 <Fragment key={b.position}>
-                  {placed?.below === b.position && <PlacedSignal ref={placedRef} signal={view.signals[placed.signal]!} />}
+                  {gap(b.position)}
                   <HiddenTile
                     freq={b.freq}
                     position={b.position}
@@ -305,7 +353,7 @@ export function Game({
                   />
                 </Fragment>
               ))}
-              {placed?.below === view.myBeacons.length && <PlacedSignal ref={placedRef} signal={view.signals[placed.signal]!} />}
+              {gap(view.myBeacons.length)}
             </div>
           </section>
 
