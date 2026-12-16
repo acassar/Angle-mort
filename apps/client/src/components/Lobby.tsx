@@ -6,6 +6,7 @@ import { ICONS, Icon } from "./Icons";
 import { AVATARS, Avatar } from "./Avatar";
 import { Dialog } from "./Dialog";
 import { SettingsDialog, settingsSummary } from "./Settings";
+import { SoundButton } from "./SoundControl";
 
 export function Lobby({
   lobby,
@@ -61,7 +62,7 @@ export function Lobby({
           <Icon d={ICONS.back} />
         </button>
         <h1 className="topbar-title">{t("lobby.title")}</h1>
-        <span className="icon-spacer" />
+        <SoundButton />
       </header>
       <div className="lobby-body">
         <section className="card code-card">
