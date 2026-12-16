@@ -3,7 +3,7 @@ import { announceCue, countdownCue, viewCues, type CueFrame } from "../src/audio
 import { DEFAULT_PREFS, parsePrefs, sliderGain } from "../src/audio/prefs";
 
 type Status = CueFrame["view"]["status"];
-const frame = (o: { status?: Status; round?: number; acted?: string[]; revealing?: boolean; winners?: string[] } = {}): CueFrame => ({
+const frame = (o: { status?: Status; round?: number; acted?: string[]; revealing?: boolean; winners?: string[]; preparing?: boolean } = {}): CueFrame => ({
   view: {
     me: "a",
     status: o.status ?? "playing",
@@ -12,6 +12,7 @@ const frame = (o: { status?: Status; round?: number; acted?: string[]; revealing
     players: ["a", "b", "c"].map((id) => ({ id, code: null, echoLeft: 2, jammed: false, eliminated: false, decodedAtRound: null, hasActed: (o.acted ?? []).includes(id) })),
   },
   revealing: o.revealing ?? false,
+  preparing: o.preparing ?? false,
 });
 
 describe("sons de la partie", () => {
@@ -20,6 +21,12 @@ describe("sons de la partie", () => {
     expect(viewCues(null, frame({ round: 1, acted: ["b"] }))).toEqual([]);
     expect(viewCues(null, frame({ round: 4 }))).toEqual([]);
     expect(viewCues(null, frame({ status: "final", round: 20 }))).toEqual([]);
+  });
+
+  it("se tait pendant la préparation et donne le départ à sa fin", () => {
+    expect(viewCues(null, frame({ preparing: true }))).toEqual([]);
+    expect(viewCues(frame({ preparing: true }), frame({ preparing: true }))).toEqual([]);
+    expect(viewCues(frame({ preparing: true }), frame())).toEqual(["start"]);
   });
 
   it("annonce la nouvelle manche, la révélation et les annonces finales", () => {

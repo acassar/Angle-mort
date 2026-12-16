@@ -26,6 +26,8 @@ export type Cue =
 export interface CueFrame {
   readonly view: Pick<PlayerView, "me" | "status" | "round" | "players" | "winners">;
   readonly revealing: boolean;
+  /** Temps de préparation avant la manche 1 : aucun son de manche tant qu'il dure. */
+  readonly preparing?: boolean;
 }
 
 /**
@@ -40,6 +42,9 @@ export function viewCues(prev: CueFrame | null, next: CueFrame): Cue[] {
     if (p && p.status !== "ended") cues.push(v.winners.includes(v.me) ? "win" : "end");
     return cues;
   }
+  // Préparation : silence ; sa fin donne le signal de départ.
+  if (next.preparing) return cues;
+  if (prev?.preparing) return v.status === "playing" ? ["start"] : cues;
   // Première vue : début de partie si personne n'a encore joué la 1re manche, sinon reprise silencieuse.
   if (!p) return v.status === "playing" && v.round === 1 && !next.revealing && !v.players.some((x) => x.hasActed) ? ["start"] : [];
   if (v.status === "playing" && p.status !== "playing") cues.push("start");
