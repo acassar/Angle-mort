@@ -27,7 +27,7 @@ export function Results({ msg, lobby, onAgain, onLeave }: { msg: ViewMessage; lo
         <ol className="ranking">
           {ranking.map((r) => (
             <li key={r.id} className={r.id === view.me ? "is-me" : ""}>
-              <span className={`place ${r.place <= 3 ? "accent" : "muted"}`}>{t("end.place", { n: r.place })}</span>
+              <span className={`place ${r.place <= 3 ? "accent" : "muted"}`}>{r.place === 1 ? t("end.placeFirst") : t("end.place", { n: r.place })}</span>
               {players.get(r.id) && <Avatar avatar={players.get(r.id)!.avatar} color={players.get(r.id)!.color} size={28} />}
               <span className="grow">{names.get(r.id) ?? "?"}</span>
               <span className="muted">
