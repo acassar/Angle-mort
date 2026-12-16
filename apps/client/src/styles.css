@@ -54,7 +54,7 @@ h1, h2, h3 { font-family: var(--display); margin: 0; }
 .chip { padding: 2px 7px; border-radius: 7px; background: var(--tile); color: var(--muted); font-size: 11px; font-weight: 600; }
 
 /* Accueil */
-.home-top { display: flex; justify-content: flex-end; padding: 12px 16px; }
+.home-top { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 12px 16px; }
 .lang-select select { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; min-height: 40px; padding: 0 10px; }
 .home-hero { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 0 24px; text-align: center; }
 .home-hero h1 { font-size: 44px; letter-spacing: -1px; }
@@ -289,3 +289,10 @@ button.hidden-tile { cursor: pointer; }
 .seg-btn:disabled:not(.is-on) { opacity: 0.55; }
 .switch-row.is-disabled { cursor: default; }
 .switch:disabled { cursor: default; opacity: 0.7; }
+
+/* Réglages du son */
+.sound-sliders { display: flex; flex-direction: column; gap: 6px; }
+.sound-sliders .range + label { margin-top: 10px; }
+.sound-sliders.is-disabled { opacity: 0.55; }
+.range { width: 100%; accent-color: var(--accent); min-height: 32px; margin: 0; cursor: pointer; }
+.range:disabled { cursor: default; }

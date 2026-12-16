@@ -5,6 +5,7 @@ import { Home } from "./components/Home";
 import { Lobby } from "./components/Lobby";
 import { Game, clearMarks } from "./components/Game";
 import { Toasts } from "./components/Toasts";
+import { sound } from "./audio/sound";
 
 export function App() {
   const c = useConnection();
@@ -27,6 +28,10 @@ export function App() {
     } else return;
     history.replaceState(null, "", url);
   }, [c.lobby?.code]);
+
+  // Musique d'ambiance dès qu'on est à une table (salon, partie, résultats) ; silence sur l'accueil.
+  const atTable = Boolean(c.lobby && c.me);
+  useEffect(() => sound.setMusic(atTable), [atTable]);
 
   // De retour au salon, les ratures de la partie précédente ne servent plus.
   useEffect(() => {

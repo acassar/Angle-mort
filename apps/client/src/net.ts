@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Client, type Room } from "@colyseus/sdk";
 import type { Action, AnnounceResult, Answer, Guess } from "@angle-mort/engine";
+import { announceCue } from "./audio/cues";
+import { sound } from "./audio/sound";
 import type { BotLevel, GameSettings, JoinOptions, LobbyMessage, PublicEvent, ViewMessage } from "@angle-mort/protocol";
 
 const TOKEN_KEY = "angle-mort:reconnect";
@@ -119,12 +121,14 @@ export function useConnection(): Connection {
       r.onMessage("answer", (a: Answer) => {
         setLastAnswer(a);
         navigator.vibrate?.(30);
+        sound.play("answer");
       });
       r.onMessage("announceResult", (result: AnnounceResult) => {
         if (!result.decoded) push({ kind: "result", result });
       });
       r.onMessage("event", (event: PublicEvent) => {
         if (event.decoded) navigator.vibrate?.([40, 60, 40]);
+        sound.play(announceCue(event, r.sessionId));
         push({ kind: "event", event });
       });
       r.onMessage("error", (e: { code: string }) => push({ kind: "error", code: e.code }));
