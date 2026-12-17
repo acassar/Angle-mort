@@ -289,7 +289,7 @@ button.hidden-tile { cursor: pointer; }
   .board-table::before { content: ""; position: absolute; inset: 0; background: repeating-radial-gradient(ellipse at 50% 46%, transparent 0 92px, rgba(94, 234, 212, 0.07) 93px 94px); }
   .board-table::after { content: ""; position: absolute; inset: -60%; background: conic-gradient(from 0deg, rgba(94, 234, 212, 0.13), transparent 50deg); animation: sweep 9s linear infinite; }
   .seats { display: flex; gap: 16px; }
-  .seats-top { justify-content: center; align-items: flex-start; }
+  .seats-top { justify-content: center; align-items: flex-start; flex-wrap: wrap; }
   /* Les places du bout de la rangée descendent un peu : la rangée épouse le bord de la table. */
   .seats-top > .opp-card:first-child:not(:only-child), .seats-top > .opp-card:last-child:not(:only-child) { margin-top: 28px; }
   .board-mid { display: flex; align-items: center; justify-content: center; gap: 16px; }
@@ -310,6 +310,12 @@ button.hidden-tile { cursor: pointer; }
   .my-seat .status-line { grid-column: 1 / -1; }
   .my-seat .ready-btn { grid-column: 1; }
   .my-seat .decode-btn { grid-column: 2; padding: 0 22px; }
+}
+/* Écran étroit (1024 à 1279 px) : pas la place pour des sièges sur les côtés du radar, ils rejoignent une rangée au-dessus. */
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .board-mid { flex-wrap: wrap; }
+  .board .radar-box { order: 3; flex-basis: 100%; max-width: none; }
+  .seats-side { flex-direction: row; flex-wrap: wrap; justify-content: center; width: auto; }
 }
 @media (min-width: 1024px) and (prefers-reduced-motion: reduce) {
   .board-table::after { animation: none; }
