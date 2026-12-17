@@ -257,6 +257,25 @@ describe("partie", () => {
     expect(Date.now() - t0).toBeGreaterThan(250);
   });
 
+  it("changer d'avis pendant la confirmation ne relance pas le délai", async () => {
+    GameRoom.timing.settleMs = 600;
+    const host = await hostRoom();
+    const guest = await joinRoom(host.lobby.code, "Léa");
+    host.room.send("start", {});
+    const v = await host.rec.next<ViewMessage>("view");
+    host.room.send("action", { kind: "situer", signal: v.view.radar[0]! });
+    guest.room.send("action", { kind: "situer", signal: v.view.radar[1]! });
+    await host.rec.next<ViewMessage>("view", (m) => m.confirmingMs !== null);
+    const t0 = Date.now();
+    await new Promise((r) => setTimeout(r, 300));
+    host.room.send("action", { kind: "situer", signal: v.view.radar[2]! });
+    const changed = await host.rec.next<ViewMessage>("view", (m) => m.view.myAction?.signal === v.view.radar[2]);
+    expect(changed.confirmingMs).not.toBeNull();
+    expect(changed.confirmingMs!).toBeLessThan(450);
+    await host.rec.next<ViewMessage>("view", (m) => m.view.round === 2 || m.revealing);
+    expect(Date.now() - t0).toBeLessThan(800);
+  });
+
   it("sans limite de temps : pas de chrono, la manche attend tout le monde", async () => {
     const host = await hostRoom();
     const guest = await joinRoom(host.lobby.code, "Léa");
