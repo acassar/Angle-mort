@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { useI18n, type MessageKey } from "../i18n";
 
 const STEPS: { target: string[]; key: MessageKey }[] = [
-  { target: [".opponents"], key: "tuto.opponents" },
+  { target: [".opponents", ".seats-top"], key: "tuto.opponents" },
   { target: [".my-code"], key: "tuto.code" },
   { target: [".radar-box"], key: "tuto.radar" },
   { target: [".action-row"], key: "tuto.actions" },

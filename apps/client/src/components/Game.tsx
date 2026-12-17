@@ -18,6 +18,7 @@ import { SoundDialog } from "./SoundControl";
 import { useGameSounds } from "../audio/useGameSounds";
 import { situatedByGap } from "../situated";
 import { RadarBox } from "./Radar";
+import { seatAround } from "../board";
 
 /** Vrai tant que la requête média correspond (mise en page ordinateur, par exemple). */
 export function useMedia(query: string): boolean {
@@ -121,6 +122,8 @@ export function Game({
   const now = useNow(view.status !== "ended");
   useGameSounds(msg);
   const names = useMemo(() => new Map(lobby.players.map((p) => [p.id, p])), [lobby]);
+  // Sur ordinateur, la partie se joue sur un plateau : les adversaires sont assis autour de la table.
+  const desktop = useMedia("(min-width: 1024px)");
   // L'aide automatique ne fait que rayer la grille. Les indices des balises partent de la grille rayée
   // (à la main ou automatiquement, jamais de la vérité) et appliquent toujours mes réponses.
   const auto = useMemo(() => (help && view.status !== "ended" ? autoStruck(view) : new Set<number>()), [view, help]);
@@ -296,6 +299,112 @@ export function Game({
   else if (signal === null) status = t("game.pickSignalCompare");
   else status = t("game.pickCompare");
 
+  const oppCard = (p: (typeof others)[number]) => {
+    const info = names.get(p.id);
+    const badge = p.decodedAtRound !== null ? ["ok", t("game.statusDecoded")] : p.eliminated ? ["out", t("game.statusOut")] : p.jammed ? ["warn", t("game.statusJammed")] : p.hasActed ? ["ok", t("game.played")] : ["", t("game.thinking")];
+    return (
+      <div key={p.id} className={`opp-card${p.decodedAtRound !== null ? " is-decoded" : p.eliminated ? " is-out" : p.hasActed ? " is-acted" : ""}`}>
+        <div className="opp-head">
+          <Avatar avatar={info?.avatar ?? 0} color={info?.color ?? "#888"} size={22} />
+          <span className="opp-meta">
+            <span className="opp-name">{info?.name ?? "?"}</span>
+            {view.status === "playing" && <span className={`badge ${badge[0]}`}>{badge[1]}</span>}
+          </span>
+        </div>
+        <div className="opp-tiles">
+          {(p.code ?? []).map((n, i) => {
+            const h = oppHints.get(p.id)?.[i];
+            return (
+              <div key={n} className="opp-tile">
+                <Tile signal={view.signals[n]!} size="s" />
+                {hintsOn && h && p.decodedAtRound === null && !p.eliminated && <CodeHint hint={h} size="s" />}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+  const radar = (
+    <RadarBox
+      view={view}
+      names={names}
+      selected={signal}
+      onPick={
+        !canPick
+          ? undefined
+          : confirming
+            ? (n) => n !== myAction.signal && send({ ...myAction, signal: n })
+            : (n) => setSignal(signal === n ? null : n)
+      }
+      resolution={resolution}
+      onRouletteDone={setRouletteDone}
+    />
+  );
+  const myCode = (
+    <section className="my-code">
+      <h2 className="h3">{t("game.myCode")}</h2>
+      <div className={`my-tiles${hasSituated ? " has-situated" : ""}`}>
+        {view.myBeacons.map((b) => (
+          <Fragment key={b.position}>
+            {gap(b.position)}
+            <HiddenTile
+              freq={b.freq}
+              position={b.position}
+              n={b.n}
+              hint={hintsOn ? myHints[b.position] : undefined}
+              marks={hintsOn ? undefined : <BeaconMarks answers={view.myAnswers} position={b.position} signals={view.signals} />}
+              verdict={compared?.beacon === b.position ? { signal: view.signals[compared.signal]!, same: compared.same } : null}
+              selected={beacon === b.position}
+              onClick={
+                !canPick
+                  ? undefined
+                  : confirming && myAction.kind !== "situer"
+                    ? () => b.position !== myAction.beacon && send({ ...myAction, beacon: b.position })
+                    : () => setBeacon(beacon === b.position ? null : b.position)
+              }
+            />
+          </Fragment>
+        ))}
+        {gap(view.myBeacons.length)}
+      </div>
+    </section>
+  );
+  const actions = (
+    <footer className="actions">
+      <p className="status-line" role="status">
+        {status}
+      </p>
+      {preparing ? (
+        <button type="button" className="btn btn-primary ready-btn" disabled={iAmReady} onClick={onReady}>
+          {t("game.ready")}
+        </button>
+      ) : view.status === "playing" && (
+        <div className="action-row">
+          <button type="button" className={`action-btn${isMine("situer") ? " is-chosen" : ""}`} disabled={!canPick || signal === null} onClick={() => send({ kind: "situer", signal: signal! })}>
+            <Icon d={ICONS.situer} size={18} />
+            <span className="action-name">{t("game.situer")}</span>
+            <span className="action-hint">{t("game.situerHint")}</span>
+          </button>
+          <button
+            type="button"
+            className={`action-btn${isMine("comparer") ? " is-chosen" : ""}`}
+            disabled={!canPick || signal === null || beacon === null}
+            onClick={() => send({ kind: "comparer", signal: signal!, beacon: beacon! })}
+          >
+            <Icon d={ICONS.comparer} size={18} />
+            <span className="action-name">{t("game.comparer")}</span>
+            <span className="action-hint">{t("game.comparerHint")}</span>
+          </button>
+        </div>
+      )}
+      <button type="button" className="btn btn-warn decode-btn" disabled={!view.canAnnounce || revealing || preparing !== null} onClick={() => setPanel("decode")}>
+        {t("game.decode")}
+      </button>
+    </footer>
+  );
+  const seats = seatAround(others);
+
   return (
     <main className="screen game">
       <header className="topbar">
@@ -318,109 +427,34 @@ export function Game({
       </header>
 
       <div className="game-layout">
-        <section className="opponents" aria-label={t("lobby.players")}>
-          {others.map((p) => {
-            const info = names.get(p.id);
-            const badge = p.decodedAtRound !== null ? ["ok", t("game.statusDecoded")] : p.eliminated ? ["out", t("game.statusOut")] : p.jammed ? ["warn", t("game.statusJammed")] : p.hasActed ? ["ok", t("game.played")] : ["", t("game.thinking")];
-            return (
-              <div key={p.id} className={`opp-card${p.decodedAtRound !== null ? " is-decoded" : p.eliminated ? " is-out" : p.hasActed ? " is-acted" : ""}`}>
-                <div className="opp-head">
-                  <Avatar avatar={info?.avatar ?? 0} color={info?.color ?? "#888"} size={22} />
-                  <span className="opp-name">{info?.name ?? "?"}</span>
-                  {view.status === "playing" && <span className={`badge ${badge[0]}`}>{badge[1]}</span>}
-                </div>
-                <div className="opp-tiles">
-                  {(p.code ?? []).map((n, i) => {
-                    const h = oppHints.get(p.id)?.[i];
-                    return (
-                      <div key={n} className="opp-tile">
-                        <Tile signal={view.signals[n]!} size="s" />
-                        {hintsOn && h && p.decodedAtRound === null && !p.eliminated && <CodeHint hint={h} size="s" />}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
-        </section>
-
-        <div className="center-col">
-          <RadarBox
-            view={view}
-            names={names}
-            selected={signal}
-            onPick={
-              !canPick
-                ? undefined
-                : confirming
-                  ? (n) => n !== myAction.signal && send({ ...myAction, signal: n })
-                  : (n) => setSignal(signal === n ? null : n)
-            }
-            resolution={resolution}
-            onRouletteDone={setRouletteDone}
-          />
-
-          <section className="my-code">
-            <h2 className="h3">{t("game.myCode")}</h2>
-            <div className={`my-tiles${hasSituated ? " has-situated" : ""}`}>
-              {view.myBeacons.map((b) => (
-                <Fragment key={b.position}>
-                  {gap(b.position)}
-                  <HiddenTile
-                    freq={b.freq}
-                    position={b.position}
-                    n={b.n}
-                    hint={hintsOn ? myHints[b.position] : undefined}
-                    marks={hintsOn ? undefined : <BeaconMarks answers={view.myAnswers} position={b.position} signals={view.signals} />}
-                    verdict={compared?.beacon === b.position ? { signal: view.signals[compared.signal]!, same: compared.same } : null}
-                    selected={beacon === b.position}
-                    onClick={
-                      !canPick
-                        ? undefined
-                        : confirming && myAction.kind !== "situer"
-                          ? () => b.position !== myAction.beacon && send({ ...myAction, beacon: b.position })
-                          : () => setBeacon(beacon === b.position ? null : b.position)
-                    }
-                  />
-                </Fragment>
-              ))}
-              {gap(view.myBeacons.length)}
+        {desktop ? (
+          <div className="board">
+            <div className="board-table" aria-hidden="true" />
+            <section className="seats seats-top" aria-label={t("lobby.players")}>
+              {seats.top.map(oppCard)}
+            </section>
+            <div className="board-mid">
+              <div className="seats seats-side">{seats.left.map(oppCard)}</div>
+              {radar}
+              <div className="seats seats-side">{seats.right.map(oppCard)}</div>
             </div>
-          </section>
-
-          <footer className="actions">
-            <p className="status-line" role="status">
-              {status}
-            </p>
-            {preparing ? (
-              <button type="button" className="btn btn-primary ready-btn" disabled={iAmReady} onClick={onReady}>
-                {t("game.ready")}
-              </button>
-            ) : view.status === "playing" && (
-              <div className="action-row">
-                <button type="button" className={`action-btn${isMine("situer") ? " is-chosen" : ""}`} disabled={!canPick || signal === null} onClick={() => send({ kind: "situer", signal: signal! })}>
-                  <Icon d={ICONS.situer} size={18} />
-                  <span className="action-name">{t("game.situer")}</span>
-                  <span className="action-hint">{t("game.situerHint")}</span>
-                </button>
-                <button
-                  type="button"
-                  className={`action-btn${isMine("comparer") ? " is-chosen" : ""}`}
-                  disabled={!canPick || signal === null || beacon === null}
-                  onClick={() => send({ kind: "comparer", signal: signal!, beacon: beacon! })}
-                >
-                  <Icon d={ICONS.comparer} size={18} />
-                  <span className="action-name">{t("game.comparer")}</span>
-                  <span className="action-hint">{t("game.comparerHint")}</span>
-                </button>
-              </div>
-            )}
-            <button type="button" className="btn btn-warn decode-btn" disabled={!view.canAnnounce || revealing || preparing !== null} onClick={() => setPanel("decode")}>
-              {t("game.decode")}
-            </button>
-          </footer>
-        </div>
+            <div className="my-seat">
+              {myCode}
+              {actions}
+            </div>
+          </div>
+        ) : (
+          <>
+            <section className="opponents" aria-label={t("lobby.players")}>
+              {others.map(oppCard)}
+            </section>
+            <div className="center-col">
+              {radar}
+              {myCode}
+              {actions}
+            </div>
+          </>
+        )}
 
         <aside className="side-notebook">
           <NotebookPanel view={view} help={help} helpAllowed={helpAllowed} onHelp={setHelp} auto={auto} marks={marks} onMark={toggleMark} hints={hintsOn ? myHints : null} />
