@@ -128,7 +128,7 @@ try {
   await host.locator(".resolution").waitFor({ timeout: 15000 });
   await host.waitForTimeout(400);
   await host.screenshot({ path: `${SHOTS}5r-roulette.png` });
-  await host.getByText(/prend le \d+/).waitFor({ timeout: 6000 });
+  await host.getByText(/prends? le \d+/).waitFor({ timeout: 6000 });
   await host.screenshot({ path: `${SHOTS}5s-roulette-fin.png` });
   await guest.locator(".my-tiles .situated-gap .tile.is-selected").waitFor({ timeout: 15000 });
   await guest.waitForTimeout(800);
