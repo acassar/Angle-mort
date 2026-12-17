@@ -220,7 +220,7 @@ describe("partie", () => {
     expect(Date.now() - t0).toBeGreaterThan(250);
   });
 
-  it("montre qui réserve quoi, règle les conflits à la roulette et applique le vote", async () => {
+  it("montre qui réserve quoi et règle les conflits à la roulette", async () => {
     GameRoom.timing.revealMs = 300;
     const host = await hostRoom();
     const guest = await joinRoom(host.lobby.code, "Léa");
@@ -228,8 +228,7 @@ describe("partie", () => {
     const v = await host.rec.next<ViewMessage>("view");
     const [a, b] = v.view.radar as [number, number];
     host.room.send("action", { kind: "situer", signal: b });
-    host.room.send("vote", { freq: "vert" });
-    const seen = await guest.rec.next<ViewMessage>("view", (m) => m.view.players.some((p) => p.id === host.room.sessionId && p.claim === b && p.vote === "vert"));
+    const seen = await guest.rec.next<ViewMessage>("view", (m) => m.view.players.some((p) => p.id === host.room.sessionId && p.claim === b));
     expect(seen.view.round).toBe(1);
     // Changement d'avis : le même signal que l'invitée, roulette à la clôture.
     host.room.send("action", { kind: "situer", signal: a });
@@ -237,10 +236,10 @@ describe("partie", () => {
     guest.room.send("action", { kind: "comparer", signal: a, beacon: 0 });
     const frozen = await host.rec.next<ViewMessage>("view", (m) => m.revealing);
     expect(frozen.resolution!.claims.map((c) => [...c.rivals].sort())).toEqual([[host.room.sessionId, guest.room.sessionId].sort(), [host.room.sessionId, guest.room.sessionId].sort()]);
-    expect(frozen.resolution!.color).toBe("vert");
     const next = await host.rec.next<ViewMessage>("view", (m) => m.view.round === 2);
     expect(next.resolution).toBeNull();
-    expect(next.view.lastRound!.added.every((n) => next.view.signals[n]!.freq === "vert")).toBe(true);
+    expect(next.view.lastRound!.added).toHaveLength(2);
+    expect(next.view.radar).toHaveLength(3);
   });
 
   it("attend un court délai sans changement avant de clore une manche où tout le monde a choisi", async () => {

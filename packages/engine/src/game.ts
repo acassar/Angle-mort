@@ -65,7 +65,6 @@ export function createGame(playerIds: readonly PlayerId[], seed: number, config?
       finalCorrect: null,
       announceCount: 0,
       pendingAction: null,
-      vote: null,
       answers: [],
     };
   });
@@ -85,7 +84,7 @@ export function createGame(playerIds: readonly PlayerId[], seed: number, config?
     winners: [],
     lastRound: null,
   };
-  startRound(state, null);
+  startRound(state);
   return state;
 }
 
@@ -149,21 +148,6 @@ export function submitAction(state: GameState, id: PlayerId, action: Action): vo
   p.pendingAction = action;
 }
 
-/** Couleurs qu'on peut encore voter : il en reste dans la pioche. */
-export function votableColors(state: GameState): Frequency[] {
-  return FREQUENCIES.filter((f) => state.pile.some((n) => state.signals[n]!.freq === f));
-}
-
-/** Vote pour la couleur des signaux qui rempliront le radar (null retire le vote). Modifiable jusqu'à la clôture. */
-export function voteColor(state: GameState, id: PlayerId, freq: Frequency | null): void {
-  const p = getPlayer(state, id);
-  if (state.status !== "playing") throw new GameError("not_playing", "La partie n'est pas en cours");
-  if (!isContender(p)) throw new GameError("cannot_vote", "Ce joueur ne peut pas voter");
-  if (freq !== null && !(FREQUENCIES as readonly unknown[]).includes(freq)) throw new GameError("invalid_color", "Couleur inconnue");
-  if (freq !== null && !votableColors(state).includes(freq)) throw new GameError("color_exhausted", "Plus aucun signal de cette couleur");
-  p.vote = freq;
-}
-
 function isAction(a: unknown): a is Action {
   if (typeof a !== "object" || a === null) return false;
   const o = a as Record<string, unknown>;
@@ -198,7 +182,7 @@ export function answerFor(state: GameState, p: PlayerState, action: Action): Ans
  * Clôt la manche : chaque signal réservé va à son joueur ; si plusieurs le veulent, une roulette désigne
  * qui le prend, et les autres reçoivent un signal libre tiré au hasard (radar, sinon pioche).
  * Les signaux pris partent aux archives, ceux que personne n'a pris restent sur le radar.
- * Puis le radar est complété avec la couleur votée et la manche suivante démarre (ou les annonces finales).
+ * Puis le radar est complété au hasard et la manche suivante démarre (ou les annonces finales).
  * Renvoie les réponses par joueur ; le détail est gardé dans state.lastRound.
  */
 export function endRound(state: GameState): Map<PlayerId, Answer> {
@@ -250,34 +234,21 @@ export function endRound(state: GameState): Map<PlayerId, Answer> {
   state.radar = state.radar.filter((n) => !takenSet.has(n));
   state.archives.push(...taken);
 
-  // Vote : la couleur la plus demandée parmi celles qui restent ; égalité tirée au hasard.
-  const available = votableColors(state);
-  const votes = state.players.filter((p) => p.vote !== null && isContender(p)).map((p) => ({ id: p.id, freq: p.vote! }));
-  const tally = new Map<Frequency, number>();
-  for (const v of votes) if (available.includes(v.freq)) tally.set(v.freq, (tally.get(v.freq) ?? 0) + 1);
-  const top = Math.max(0, ...tally.values());
-  const tied = [...tally].filter(([, c]) => c === top && top > 0).map(([f]) => f);
-  const color = tied.length > 0 ? tied[randInt(rng, tied.length)]! : null;
-  for (const p of state.players) p.vote = null;
-
-  const resolution = { round: state.round, claims, votes, color };
+  const resolution = { round: state.round, claims };
   if (state.round >= state.config.maxRounds) {
     state.lastRound = { ...resolution, added: [] };
     enterFinal(state);
   } else {
     const before = new Set(state.radar);
-    startRound(state, color);
+    startRound(state);
     state.lastRound = { ...resolution, added: state.radar.filter((n) => !before.has(n)) };
   }
   return answers;
 }
 
-/** Complète le radar (de préférence avec la couleur votée) et démarre la manche ; annonces finales si plus rien à prendre. */
-function startRound(state: GameState, color: Frequency | null): void {
-  while (state.radar.length < state.config.radarMax && state.pile.length > 0) {
-    const i = color === null ? -1 : state.pile.findIndex((n) => state.signals[n]!.freq === color);
-    state.radar.push(state.pile.splice(Math.max(0, i), 1)[0]!);
-  }
+/** Complète le radar au hasard (la pioche est mélangée) et démarre la manche ; annonces finales si plus rien à prendre. */
+function startRound(state: GameState): void {
+  while (state.radar.length < state.config.radarMax && state.pile.length > 0) state.radar.push(state.pile.shift()!);
   if (state.radar.length === 0) {
     enterFinal(state);
     return;
@@ -289,7 +260,6 @@ function enterFinal(state: GameState): void {
   state.status = "final";
   for (const p of state.players) {
     p.pendingAction = null;
-    p.vote = null;
     p.finalPending = isContender(p);
   }
   checkEnd(state);

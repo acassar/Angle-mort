@@ -1,40 +1,39 @@
-import { useEffect, useState } from "react";
-import { FREQUENCIES, type Frequency, type PlayerId, type PlayerView, type RoundResolution } from "@angle-mort/engine";
+import { useEffect, useRef, useState } from "react";
+import { type Claim, type PlayerId, type PlayerView, type RoundResolution } from "@angle-mort/engine";
 import type { LobbyPlayer } from "@angle-mort/protocol";
 import { useI18n } from "../i18n";
 import { Tile } from "./Tiles";
 import { Avatar } from "./Avatar";
-import { FREQ_COLOR } from "./Icons";
 
 type Names = ReadonlyMap<PlayerId, LobbyPlayer>;
 
+/** Durée minimale d'affichage du signal reçu après une roulette perdue. */
+const LOST_NOTICE_MS = 4_000;
+
 /**
- * Radar commun : x + 1 signaux. Chacun réserve celui qu'il veut, à la vue de tous (avatars sous le signal) ;
- * en dessous, le vote pour la couleur des signaux qui le compléteront. Pendant la révélation, une roulette
- * départage les joueurs qui voulaient le même signal.
+ * Radar commun : x + 1 signaux. Chacun réserve celui qu'il veut, à la vue de tous (avatars sous le signal).
+ * Pendant la révélation, une roulette départage les joueurs qui voulaient le même signal ; le perdant voit
+ * ensuite le signal qu'il reçoit pendant quelques secondes. Les nouveaux signaux brillent à leur arrivée.
  */
 export function RadarBox({
   view,
   names,
   selected,
   onPick,
-  canVote,
-  onVote,
   resolution,
 }: {
   view: PlayerView;
   names: Names;
   selected: number | null;
   onPick: ((n: number) => void) | undefined;
-  canVote: boolean;
-  onVote: (f: Frequency | null) => void;
   resolution: RoundResolution | null;
 }) {
   const { t } = useI18n();
   const fresh = new Set(view.lastRound?.added ?? []);
   const claimers = (n: number) => view.players.filter((p) => p.claim === n).map((p) => p.id);
-  const myVote = view.players.find((p) => p.id === view.me)?.vote ?? null;
   const roulette = useRoulette(resolution);
+  const spinning = [...roulette.values()].some((r) => !r.done);
+  const lost = useLostNotice(resolution, view.me, spinning);
 
   return (
     <section className="radar-box" aria-label={t("game.radar")}>
@@ -67,34 +66,13 @@ export function RadarBox({
           );
         })}
       </div>
-      {resolution ? (
-        <ResolutionLine resolution={resolution} names={names} me={view.me} done={[...roulette.values()].every((r) => r.done)} />
-      ) : (
-        view.status === "playing" && (
-          <div className="vote-row" role="group" aria-label={t("game.voteTitle")}>
-            <span className="muted small vote-label">{t("game.voteTitle")}</span>
-            {FREQUENCIES.map((f) => {
-              const voters = view.players.filter((p) => p.vote === f);
-              const open = view.votable.includes(f);
-              return (
-                <button
-                  key={f}
-                  type="button"
-                  className={`vote-btn${myVote === f ? " is-on" : ""}`}
-                  style={{ "--freq": FREQ_COLOR[f] } as React.CSSProperties}
-                  disabled={!canVote || !open}
-                  aria-pressed={myVote === f}
-                  aria-label={`${t(`freq.${f}`)} · ${voters.length}`}
-                  onClick={() => onVote(myVote === f ? null : f)}
-                >
-                  <span className="vote-dot" />
-                  <span className="vote-count">{open ? voters.length : "–"}</span>
-                </button>
-              );
-            })}
-          </div>
-        )
+      {lost && (
+        <div className="lost-notice" role="status">
+          <Tile signal={view.signals[lost.got!]!} size="m" selected />
+          <span>{t("game.lostNotice", { wanted: lost.wanted, name: names.get(lost.winner)?.name ?? "?", n: lost.got! })}</span>
+        </div>
       )}
+      {resolution && <ResolutionLine resolution={resolution} names={names} me={view.me} done={!spinning} />}
       {view.archives.length > 0 && (
         <div className="archives">
           <span className="muted small">{t("game.archives")}</span>
@@ -107,6 +85,27 @@ export function RadarBox({
       )}
     </section>
   );
+}
+
+/**
+ * Roulette perdue : le signal reçu à la place reste affiché au moins LOST_NOTICE_MS après la fin de la roulette,
+ * même si la manche suivante a déjà commencé.
+ */
+function useLostNotice(resolution: RoundResolution | null, me: PlayerId, spinning: boolean): (Claim & { winner: PlayerId }) | null {
+  const [notice, setNotice] = useState<(Claim & { winner: PlayerId }) | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (!resolution || spinning) return;
+    const mine = resolution.claims.find((c) => c.id === me && c.got !== null && c.got !== c.wanted);
+    if (!mine) return;
+    const winner = resolution.claims.find((c) => c.wanted === mine.wanted && c.got === mine.wanted)?.id ?? mine.rivals.find((id) => id !== me)!;
+    setNotice({ ...mine, winner });
+    // Minuterie hors du cycle de l'effet : la vue suivante (fin de révélation) ne doit pas l'annuler.
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => setNotice(null), LOST_NOTICE_MS);
+  }, [resolution, me, spinning]);
+  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
+  return notice;
 }
 
 interface Spin {
@@ -160,9 +159,11 @@ function ResolutionLine({ resolution, names, me, done }: { resolution: RoundReso
       if (c.rivals.length < 2) continue;
       const mine = c.id === me;
       if (c.got === c.wanted) lines.push(mine ? t("game.rouletteWonMe", { n: c.wanted }) : t("game.rouletteWon", { name: name(c.id), n: c.wanted }));
-      else if (c.got !== null) lines.push(mine ? t("game.rouletteLostMe", { n: c.got }) : t("game.rouletteLost", { name: name(c.id), n: c.got }));
+      // Mon signal reçu a son propre encadré (useLostNotice).
+      else if (c.got !== null && !mine) lines.push(t("game.rouletteLost", { name: name(c.id), n: c.got }));
     }
   } else if (resolution.claims.some((c) => c.rivals.length > 1)) lines.push(t("game.roulette"));
+  if (lines.length === 0) return null;
   return (
     <div className="resolution" role="status">
       {lines.map((l) => (
@@ -170,15 +171,6 @@ function ResolutionLine({ resolution, names, me, done }: { resolution: RoundReso
           {l}
         </span>
       ))}
-      <span className="small muted">
-        {resolution.color ? (
-          <>
-            {t("game.voteResult")} <span className="vote-dot inline" style={{ "--freq": FREQ_COLOR[resolution.color] } as React.CSSProperties} /> {t(`freq.${resolution.color}`)}
-          </>
-        ) : (
-          t("game.voteNone")
-        )}
-      </span>
     </div>
   );
 }

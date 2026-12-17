@@ -27,11 +27,10 @@ Le paquet grossit avec la table : chaque manche, chaque joueur peut retirer un s
    - **Écho** (2 fois par partie) : une de ses balises est-elle paire ou impaire.
 
    Situer et Comparer **réservent** le signal : tout le monde voit qui veut quel signal. On peut changer d'avis jusqu'à la clôture.
-   Chacun vote aussi, s'il le veut, pour la **couleur** des signaux qui rempliront le radar.
 3. Clôture : la manche se termine à la fin du chrono, ou 3 secondes après que tout le monde a choisi sans changer d'avis (sans limite de temps : uniquement ainsi).
-   - Si plusieurs joueurs ont réservé le même signal, une **roulette** désigne celui qui le prend. Les autres reçoivent au hasard un signal du radar que personne n'a réservé (sinon de la pioche), et leur action s'applique à ce signal.
+   - Si plusieurs joueurs ont réservé le même signal, une **roulette** désigne celui qui le prend. Les autres reçoivent au hasard un signal du radar que personne n'a réservé (sinon de la pioche), et leur action s'applique à ce signal ; l'app leur montre ce signal quelques secondes.
    - Les signaux pris partent aux **archives** (visibles). Ceux que personne n'a pris restent sur le radar.
-   - Le radar est complété jusqu'à x + 1 avec des signaux de la couleur la plus votée (égalité tirée au hasard ; couleur épuisée non proposée ; sans vote, au hasard).
+   - Le radar est complété jusqu'à x + 1 avec des signaux tirés au hasard dans la pioche ; ils brillent quelques secondes à leur arrivée.
 4. Les réponses sont privées et arrivent à la clôture. Quand radar et pioche sont vides, on passe aux annonces finales.
 
 ## Annonce « Décoder »

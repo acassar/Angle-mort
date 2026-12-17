@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Client, type Room } from "@colyseus/sdk";
-import type { Action, AnnounceResult, Answer, Frequency, Guess } from "@angle-mort/engine";
+import type { Action, AnnounceResult, Answer, Guess } from "@angle-mort/engine";
 import { announceCue } from "./audio/cues";
 import { sound } from "./audio/sound";
 import type { BotLevel, GameSettings, JoinOptions, LobbyMessage, PublicEvent, ViewMessage } from "@angle-mort/protocol";
@@ -62,8 +62,6 @@ export interface Connection {
     start: () => void;
     backToLobby: () => void;
     action: (a: Action) => void;
-    /** Couleur votée pour remplir le radar (null retire le vote). */
-    vote: (freq: Frequency | null) => void;
     announce: (guess: Guess) => void;
     /** Visite guidée ouverte ou fermée : le serveur suspend le chrono pendant la visite. */
     tour: (active: boolean) => void;
@@ -242,7 +240,6 @@ export function useConnection(): Connection {
       start: () => msg("start"),
       backToLobby: () => msg("backToLobby"),
       action: (a) => msg("action", a),
-      vote: (freq) => msg("vote", { freq }),
       announce: (guess) => msg("announce", { guess }),
       tour: (active) => msg("tour", { active }),
       ready: () => msg("ready"),

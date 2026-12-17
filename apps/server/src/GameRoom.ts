@@ -12,9 +12,7 @@ import {
   playerView,
   ranking,
   submitAction,
-  voteColor,
   waitingFor,
-  type Frequency,
   type GameState,
   type Guess,
   type PlayerId,
@@ -184,13 +182,6 @@ export class GameRoom extends Room {
       if (this.revealViews) return this.fail(client, "round_closing");
       if (this.preparing) return this.fail(client, "preparing");
       if (this.guard(client, () => submitAction(this.game!, seat.id, msg as never))) this.afterChange();
-    });
-    this.onMessage("vote", (client, msg: { freq?: unknown }) => {
-      const seat = this.seatOf(client);
-      if (!seat || !this.game) return this.fail(client, "not_playing");
-      if (this.revealViews) return this.fail(client, "round_closing");
-      if (this.preparing) return this.fail(client, "preparing");
-      if (this.guard(client, () => voteColor(this.game!, seat.id, (msg?.freq ?? null) as Frequency | null))) this.afterChange();
     });
     this.onMessage("tour", (client, msg: { active?: unknown }) => {
       const seat = this.seatOf(client);
@@ -413,7 +404,7 @@ export class GameRoom extends Room {
       const frozen = new Map(this.seats.map((s) => [s.id, playerView(game, s.id)] as const));
       const answers = endRound(game);
       const resolution = game.lastRound;
-      const reveal = (answers.size > 0 || (resolution?.votes.length ?? 0) > 0) && GameRoom.timing.revealMs > 0;
+      const reveal = (answers.size > 0 || (resolution?.claims.length ?? 0) > 0) && GameRoom.timing.revealMs > 0;
       if (reveal) {
         this.clearTimers();
         this.deadline = null;
@@ -439,7 +430,7 @@ export class GameRoom extends Room {
   }
 
   /**
-   * Après une action ou un vote : si plus personne n'est attendu, la manche se clôt après un court délai
+   * Après une action : si plus personne n'est attendu, la manche se clôt après un court délai
    * sans changement (chacun peut encore réagir aux réservations des autres), sans attendre le chrono.
    */
   private afterChange(): void {
@@ -486,7 +477,6 @@ export class GameRoom extends Room {
       if (decision.guess) this.doAnnounce(seat, decision.guess);
       else if (decision.action && canAct(game, seat.id) && !game.players.find((p) => p.id === seat.id)!.pendingAction) {
         submitAction(game, seat.id, decision.action);
-        if (decision.vote) voteColor(game, seat.id, decision.vote);
         this.afterChange();
       }
     } catch (e) {

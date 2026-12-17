@@ -59,8 +59,6 @@ export interface PlayerState {
   announceCount: number;
   /** Action choisie pour la manche ; modifiable jusqu'à la clôture. Situer et Comparer réservent leur signal, à la vue de tous. */
   pendingAction: Action | null;
-  /** Couleur votée pour les signaux qui rempliront le radar à la fin de la manche. */
-  vote: Frequency | null;
   answers: Answer[];
 }
 
@@ -75,13 +73,10 @@ export interface Claim {
   readonly rivals: readonly PlayerId[];
 }
 
-/** Ce qui s'est passé à la clôture d'une manche : prises, roulettes, vote et signaux ajoutés. */
+/** Ce qui s'est passé à la clôture d'une manche : prises, roulettes et signaux ajoutés. */
 export interface RoundResolution {
   readonly round: number;
   readonly claims: readonly Claim[];
-  readonly votes: readonly { readonly id: PlayerId; readonly freq: Frequency }[];
-  /** Couleur retenue par le vote (null sans vote valable : signaux tirés au hasard). */
-  readonly color: Frequency | null;
   /** Signaux arrivés sur le radar pour la manche suivante. */
   readonly added: readonly number[];
 }
