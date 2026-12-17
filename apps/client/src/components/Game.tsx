@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
-import { autoStruck, beaconHints, commonKnowledge, type Action, type Guess, type PlayerView, type Signal } from "@angle-mort/engine";
+import { autoStruck, beaconHints, commonKnowledge, type Action, type Frequency, type Guess, type PlayerView, type Signal } from "@angle-mort/engine";
 import { allowsAutoHelp, showsHints, type LobbyMessage } from "@angle-mort/protocol";
 import type { GameMessage } from "../net";
 import { useI18n } from "../i18n";
@@ -17,6 +17,7 @@ import { Avatar } from "./Avatar";
 import { SoundDialog } from "./SoundControl";
 import { useGameSounds } from "../audio/useGameSounds";
 import { situatedByGap } from "../situated";
+import { RadarBox } from "./Radar";
 
 /** Vrai tant que la requête média correspond (mise en page ordinateur, par exemple). */
 export function useMedia(query: string): boolean {
@@ -81,6 +82,7 @@ export function Game({
   lobby,
   lastAnswer,
   onAction,
+  onVote,
   onAnnounce,
   onTour,
   onReady,
@@ -92,6 +94,7 @@ export function Game({
   lobby: LobbyMessage;
   lastAnswer: Answer | null;
   onAction: (a: Action) => void;
+  onVote: (f: Frequency | null) => void;
   onAnnounce: (g: Guess) => void;
   onTour: (active: boolean) => void;
   onReady: () => void;
@@ -198,6 +201,13 @@ export function Game({
     setSignal(null);
     setBeacon(null);
   }, [view.round, view.status]);
+  // Mon choix en cours (réservé sur le radar) reste sélectionné : on peut le modifier jusqu'à la clôture.
+  const myAction = view.myAction;
+  useEffect(() => {
+    if (!myAction) return;
+    setSignal(myAction.kind === "echo" ? null : myAction.signal);
+    setBeacon(myAction.kind === "situer" ? null : myAction.beacon);
+  }, [myAction?.kind, myAction && "signal" in myAction ? myAction.signal : null, myAction && "beacon" in myAction ? myAction.beacon : null]);
   useEffect(() => {
     if (signal !== null && !view.radar.includes(signal)) setSignal(null);
   }, [view.radar, signal]);
@@ -207,25 +217,25 @@ export function Game({
   }
 
   const paused = msg.pausedMs !== null && msg.pausedMs !== undefined;
+  // Sans limite de temps : ni chrono ni barre, la manche attend que tout le monde ait choisi.
+  const unlimited = !paused && msg.remainingMs === null && !revealing;
   // Compté depuis la réception, sur l'horloge locale : insensible au décalage d'horloge avec le serveur.
   const remaining = paused ? msg.pausedMs! : msg.remainingMs !== null ? Math.max(0, msg.remainingMs - (now - msg.receivedAt)) : 0;
   const total = (preparing ? (lobby.prepSeconds ?? 0) : view.status === "final" ? lobby.finalSeconds : lobby.roundSeconds) * 1000;
-  const pct = Math.min(100, (remaining / total) * 100);
+  const pct = unlimited ? 100 : Math.min(100, (remaining / total) * 100);
   const secs = Math.ceil(remaining / 1000);
-  const timer = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+  const timer = unlimited ? t("game.noLimit") : `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
   const others = view.players.filter((p) => p.id !== view.me);
   const actedCount = view.players.filter((p) => p.hasActed).length;
   const activeCount = view.players.filter((p) => !p.eliminated && p.decodedAtRound === null && !p.jammed).length;
-  const canPick = view.canAct && !acted && !revealing && !preparing;
+  // Tant que la manche n'est pas close, on peut changer d'action : la nouvelle remplace l'ancienne.
+  const canPick = view.canAct && !revealing && !preparing;
+  const canVote = view.status === "playing" && me.decodedAtRound === null && !me.eliminated && !revealing && !preparing;
   const humans = preparing?.waitingFor.length ?? 0;
   const readyHumans = preparing ? preparing.waitingFor.filter((id) => preparing.ready.includes(id)).length : 0;
-  const fresh = view.radar[view.radar.length - 1];
 
-  const send = (a: Action) => {
-    onAction(a);
-    setSignal(null);
-    setBeacon(null);
-  };
+  const send = (a: Action) => onAction(a);
+  const isMine = (kind: Action["kind"]) => myAction?.kind === kind;
 
   // Ce qui s'affiche dans l'intervalle `below` de ma file : sur mobile, seulement le signal de la manche ;
   // sur ordinateur, tous ceux que j'ai situés, le dernier en surbrillance.
@@ -258,7 +268,7 @@ export function Game({
   else if (me.eliminated) status = t("game.eliminated");
   else if (view.status === "final") status = view.canAnnounce ? t("game.finalHint") : t("game.finalDone");
   else if (me.jammed) status = t("game.jammed");
-  else if (acted) status = t("game.sent", { n: actedCount, total: activeCount });
+  else if (acted && myAction) status = t("game.sent", { action: t(`game.${myAction.kind}`), n: actedCount, total: activeCount });
   else if (signal === null && beacon === null) status = t("game.pickSignal");
   else if (beacon === null) status = t("game.pickAction");
   else if (signal === null) status = t("game.pickEcho");
@@ -314,37 +324,15 @@ export function Game({
         </section>
 
         <div className="center-col">
-          <section className="radar-box" aria-label={t("game.radar")}>
-            <div className="row-between">
-              <span className="label-radar">
-                {t("game.radar")} · {t("lobby.signals", { n: view.signals.length - 1 })}
-              </span>
-              {fresh !== undefined && <span className="muted small">{t("game.new", { n: fresh })}</span>}
-            </div>
-            <div className="radar-tiles">
-              {view.radar.map((n) => (
-                <Tile
-                  key={n}
-                  signal={view.signals[n]!}
-                  size="l"
-                  fresh={n === fresh}
-                  dataSignal={n}
-                  selected={signal === n}
-                  onClick={canPick ? () => setSignal(signal === n ? null : n) : undefined}
-                />
-              ))}
-            </div>
-            {view.archives.length > 0 && (
-              <div className="archives">
-                <span className="muted small">{t("game.archives")}</span>
-                {view.archives.slice(-8).map((n) => (
-                  <span key={n} className="chip">
-                    {n}
-                  </span>
-                ))}
-              </div>
-            )}
-          </section>
+          <RadarBox
+            view={view}
+            names={names}
+            selected={signal}
+            onPick={canPick ? (n) => setSignal(signal === n ? null : n) : undefined}
+            canVote={canVote}
+            onVote={onVote}
+            resolution={msg.resolution ?? null}
+          />
 
           <section className="my-code">
             <div className="row-between">
@@ -380,14 +368,14 @@ export function Game({
               </button>
             ) : view.status === "playing" && (
               <div className="action-row">
-                <button type="button" className="action-btn" disabled={!canPick || signal === null} onClick={() => send({ kind: "situer", signal: signal! })}>
+                <button type="button" className={`action-btn${isMine("situer") ? " is-chosen" : ""}`} disabled={!canPick || signal === null} onClick={() => send({ kind: "situer", signal: signal! })}>
                   <Icon d={ICONS.situer} size={18} />
                   <span className="action-name">{t("game.situer")}</span>
                   <span className="action-hint">{t("game.situerHint")}</span>
                 </button>
                 <button
                   type="button"
-                  className="action-btn"
+                  className={`action-btn${isMine("comparer") ? " is-chosen" : ""}`}
                   disabled={!canPick || signal === null || beacon === null}
                   onClick={() => send({ kind: "comparer", signal: signal!, beacon: beacon! })}
                 >
@@ -395,7 +383,7 @@ export function Game({
                   <span className="action-name">{t("game.comparer")}</span>
                   <span className="action-hint">{t("game.comparerHint")}</span>
                 </button>
-                <button type="button" className="action-btn" disabled={!canPick || beacon === null || me.echoLeft <= 0} onClick={() => send({ kind: "echo", beacon: beacon! })}>
+                <button type="button" className={`action-btn${isMine("echo") ? " is-chosen" : ""}`} disabled={!canPick || beacon === null || me.echoLeft <= 0} onClick={() => send({ kind: "echo", beacon: beacon! })}>
                   <Icon d={ICONS.echo} size={18} />
                   <span className="action-name">{t("game.echo")}</span>
                   <span className="action-hint">{t("game.echoHint", { n: me.echoLeft })}</span>

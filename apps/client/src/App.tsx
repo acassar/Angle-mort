@@ -46,6 +46,7 @@ export function App() {
         lobby={c.lobby}
         lastAnswer={c.lastAnswer}
         onAction={c.send.action}
+        onVote={c.send.vote}
         onAnnounce={c.send.announce}
         onTour={c.send.tour}
         onReady={c.send.ready}
