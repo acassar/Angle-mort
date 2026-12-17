@@ -30,8 +30,7 @@ export function Lobby({
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   const [picking, setPicking] = useState(false);
-  /** Réglages ouverts : "view" pour consulter ou modifier, "start" juste avant de lancer. */
-  const [settingsOpen, setSettingsOpen] = useState<"none" | "view" | "start">("none");
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const settings = lobby.settings ?? DEFAULT_SETTINGS;
   const mine = lobby.players.find((p) => p.id === me);
   const isHost = lobby.hostId === me;
@@ -128,7 +127,7 @@ export function Lobby({
             <strong className="block">{t("set.title")}</strong>
             <span className="muted small">{settingsSummary(t, settings)}</span>
           </div>
-          <button type="button" className="btn btn-soft" onClick={() => setSettingsOpen("view")}>
+          <button type="button" className="btn btn-soft" onClick={() => setSettingsOpen(true)}>
             {isHost ? t("set.edit") : t("set.view")}
           </button>
         </section>
@@ -173,25 +172,10 @@ export function Lobby({
           </button>
         </Dialog>
       )}
-      {settingsOpen !== "none" && (
-        <SettingsDialog
-          settings={settings}
-          editable={isHost}
-          onChange={onSettings}
-          onClose={() => setSettingsOpen("none")}
-          onStart={
-            settingsOpen === "start" && isHost
-              ? () => {
-                  setSettingsOpen("none");
-                  onStart();
-                }
-              : undefined
-          }
-        />
-      )}
+      {settingsOpen && <SettingsDialog settings={settings} editable={isHost} onChange={onSettings} onClose={() => setSettingsOpen(false)} />}
       <footer className="footer">
         {isHost ? (
-          <button type="button" className="btn btn-primary" disabled={n < 2} onClick={() => setSettingsOpen("start")}>
+          <button type="button" className="btn btn-primary" disabled={n < 2} onClick={onStart}>
             {t("lobby.start")}
           </button>
         ) : (

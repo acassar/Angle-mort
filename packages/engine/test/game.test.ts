@@ -11,7 +11,9 @@ import {
   playerView,
   possibleCodes,
   ranking,
+  signalAt,
   submitAction,
+  voteColor,
   waitingFor,
   type Guess,
 } from "../src/index.js";
@@ -22,11 +24,16 @@ const codeOf = (state: ReturnType<typeof createGame>, id: string) => [...getPlay
 describe("config", () => {
   it("adapte le paquet à la taille de la table", () => {
     expect(defaultConfig(2).signalsPerFrequency).toBe(12);
-    expect(defaultConfig(4).signalsPerFrequency).toBe(12);
-    expect(defaultConfig(5).signalsPerFrequency).toBe(15);
-    expect(defaultConfig(6).signalsPerFrequency).toBe(15);
-    expect(defaultConfig(7).signalsPerFrequency).toBe(18);
-    expect(defaultConfig(8).signalsPerFrequency).toBe(18);
+    expect(defaultConfig(3).signalsPerFrequency).toBe(12);
+    expect(defaultConfig(4).signalsPerFrequency).toBe(16);
+    expect(defaultConfig(5).signalsPerFrequency).toBe(16);
+    expect(defaultConfig(6).signalsPerFrequency).toBe(20);
+    expect(defaultConfig(7).signalsPerFrequency).toBe(24);
+    expect(defaultConfig(8).signalsPerFrequency).toBe(24);
+  });
+  it("radar de joueurs + 1 signaux", () => {
+    expect(defaultConfig(2).radarMax).toBe(3);
+    expect(defaultConfig(8).radarMax).toBe(9);
   });
   it("podium à 3 à partir de 5 joueurs", () => {
     expect(defaultConfig(4).podiumSize).toBe(1);
@@ -73,16 +80,17 @@ describe("actions", () => {
     const s = createGame(ids(2), 3);
     const p = getPlayer(s, "p1");
     const signal = s.radar[0]!;
+    const other = s.radar[1]!;
     submitAction(s, "p1", { kind: "situer", signal });
-    submitAction(s, "p2", { kind: "comparer", signal, beacon: 2 });
+    submitAction(s, "p2", { kind: "comparer", signal: other, beacon: 2 });
     const answers = endRound(s);
     expect(answers.get("p1")).toEqual({ kind: "situer", signal, below: p.code.filter((n) => n < signal).length });
     const p2 = getPlayer(s, "p2");
     expect(answers.get("p2")).toEqual({
       kind: "comparer",
-      signal,
+      signal: other,
       beacon: 2,
-      samePhase: s.signals[p2.code[2]!]!.phase === s.signals[signal]!.phase,
+      samePhase: s.signals[p2.code[2]!]!.phase === s.signals[other]!.phase,
     });
     submitAction(s, "p1", { kind: "echo", beacon: 1 });
     expect(endRound(s).get("p1")).toEqual({ kind: "echo", beacon: 1, even: p.code[1]! % 2 === 0 });
@@ -107,8 +115,8 @@ describe("actions", () => {
     expect(err(() => submitAction(s, "p1", { kind: "x", signal: s.radar[0]!, beacon: 0 } as never))).toBe("invalid_action");
     expect(err(() => submitAction(s, "p1", { kind: "situer", signal: "3" } as never))).toBe("invalid_action");
     submitAction(s, "p1", { kind: "situer", signal: s.radar[0]! });
-    expect(err(() => submitAction(s, "p1", { kind: "situer", signal: s.radar[0]! }))).toBe("already_acted");
     expect(waitingFor(s)).toEqual(["p2"]);
+    expect(err(() => voteColor(s, "p1", "violet" as never))).toBe("invalid_color");
   });
 
   it("limite les Échos à 2 par partie", () => {
@@ -120,13 +128,100 @@ describe("actions", () => {
     expect(() => submitAction(s, "p1", { kind: "echo", beacon: 0 })).toThrow(GameError);
   });
 
-  it("garde au plus 5 signaux sur le radar et archive les plus anciens", () => {
+  it("on peut changer d'action jusqu'à la clôture", () => {
+    const s = createGame(ids(2), 3);
+    submitAction(s, "p1", { kind: "situer", signal: s.radar[0]! });
+    submitAction(s, "p1", { kind: "situer", signal: s.radar[1]! });
+    expect(playerView(s, "p2").players.find((p) => p.id === "p1")!.claim).toBe(s.radar[1]);
+    expect(endRound(s).get("p1")).toMatchObject({ kind: "situer", signal: s.archives[0] });
+  });
+
+  it("archive les signaux pris, garde les autres et complète le radar", () => {
     const s = createGame(ids(2), 9);
-    const first = s.radar[0]!;
+    const [a, b, c] = s.radar as [number, number, number];
+    submitAction(s, "p1", { kind: "situer", signal: a });
     endRound(s);
+    expect(s.archives).toEqual([a]);
+    expect(s.radar.slice(0, 2)).toEqual([b, c]);
+    expect(s.radar).toHaveLength(3);
+    expect(s.lastRound!.added).toEqual([s.radar[2]]);
     endRound(s);
-    expect(s.radar).toHaveLength(5);
-    expect(s.archives).toEqual([first]);
+    expect(s.archives).toEqual([a]);
+    expect(s.lastRound!.added).toEqual([]);
+  });
+
+  it("règle un conflit à la roulette : le perdant reçoit un autre signal libre", () => {
+    const s = createGame(ids(3), 4);
+    const [a, , , d] = s.radar as [number, number, number, number];
+    submitAction(s, "p1", { kind: "situer", signal: a });
+    submitAction(s, "p2", { kind: "comparer", signal: a, beacon: 1 });
+    submitAction(s, "p3", { kind: "situer", signal: d });
+    const answers = endRound(s);
+    const claims = s.lastRound!.claims;
+    const c1 = claims.find((c) => c.id === "p1")!;
+    const c2 = claims.find((c) => c.id === "p2")!;
+    expect(c1.rivals).toEqual(["p1", "p2"]);
+    expect([c1.got, c2.got]).toContain(a);
+    const loserGot = c1.got === a ? c2.got! : c1.got!;
+    expect(loserGot).not.toBe(a);
+    expect(loserGot).not.toBe(d);
+    expect(claims.find((c) => c.id === "p3")).toEqual({ id: "p3", wanted: d, got: d, rivals: [] });
+    expect((answers.get(c1.got === a ? "p2" : "p1") as { signal: number }).signal).toBe(loserGot);
+    expect(new Set(s.archives)).toEqual(new Set([a, d, loserGot]));
+    expect(s.radar).toHaveLength(4);
+  });
+
+  it("complète le radar avec la couleur la plus votée", () => {
+    const s = createGame(ids(3), 12);
+    const take = s.radar.slice(0, 3);
+    take.forEach((n, i) => submitAction(s, `p${i + 1}`, { kind: "situer", signal: n }));
+    voteColor(s, "p1", "vert");
+    voteColor(s, "p2", "vert");
+    voteColor(s, "p3", "bleu");
+    endRound(s);
+    expect(s.lastRound!.color).toBe("vert");
+    expect(s.lastRound!.added).toHaveLength(3);
+    for (const n of s.lastRound!.added) expect(s.signals[n]!.freq).toBe("vert");
+    expect(getPlayer(s, "p1").vote).toBeNull();
+  });
+
+  it("refuse de voter une couleur épuisée", () => {
+    const s = createGame(ids(2), 12);
+    s.pile = s.pile.filter((n) => s.signals[n]!.freq !== "rouge");
+    expect(() => voteColor(s, "p1", "rouge")).toThrow(GameError);
+    expect(playerView(s, "p1").votable).not.toContain("rouge");
+  });
+
+  it("passe aux annonces finales quand radar et pioche sont vides", () => {
+    const s = createGame(ids(2), 13);
+    s.pile = [];
+    while (s.status === "playing") {
+      if (s.radar.length > 0) submitAction(s, "p1", { kind: "situer", signal: s.radar[0]! });
+      endRound(s);
+    }
+    expect(s.status).toBe("final");
+    expect(s.radar).toHaveLength(0);
+  });
+});
+
+describe("table régulière", () => {
+  it("suit une vague de 8 couleurs et un cycle de 3 lunes, équilibrés", () => {
+    for (const n of [2, 4, 6, 8]) {
+      const s = createGame(ids(n), 1);
+      expect(createGame(ids(n), 2).signals).toEqual(s.signals);
+      for (const f of FREQUENCIES) {
+        const list = s.signals.filter((x) => x.n > 0 && x.freq === f);
+        expect(list).toHaveLength(s.config.signalsPerFrequency);
+        expect(list.filter((x) => x.n % 2 === 0).length * 2).toBe(list.length);
+      }
+    }
+    expect(signalAt(1)).toEqual({ n: 1, freq: "rouge", phase: 0 });
+    expect(signalAt(5)).toEqual({ n: 5, freq: "bleu", phase: 1 });
+    expect(signalAt(8)).toEqual({ n: 8, freq: "rouge", phase: 1 });
+  });
+  it("reste aléatoire sur demande", () => {
+    const cfg = { ...defaultConfig(2), layout: "aleatoire" as const };
+    expect(createGame(ids(2), 1, cfg).signals).not.toEqual(createGame(ids(2), 2, cfg).signals);
   });
 });
 

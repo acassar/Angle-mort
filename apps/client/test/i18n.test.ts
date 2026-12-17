@@ -20,7 +20,7 @@ describe("traductions", () => {
 
   it("couvre tous les codes d'erreur du moteur et du serveur", () => {
     const codes = [
-      "unknown_player", "not_playing", "cannot_act", "already_acted", "signal_not_on_radar", "invalid_action",
+      "unknown_player", "not_playing", "cannot_act", "cannot_vote", "invalid_color", "color_exhausted", "signal_not_on_radar", "invalid_action",
       "invalid_beacon", "no_echo_left", "cannot_announce", "invalid_guess", "not_allowed", "not_enough_players",
       "room_full", "game_in_progress",
     ];

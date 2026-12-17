@@ -12,11 +12,14 @@ import {
   playerView,
   ranking,
   submitAction,
+  voteColor,
   waitingFor,
+  type Frequency,
   type GameState,
   type Guess,
   type PlayerId,
   type PlayerView,
+  type RoundResolution,
 } from "@angle-mort/engine";
 import { roomCode } from "./code.js";
 import {
@@ -29,6 +32,7 @@ import {
   isAvatar,
   NAME_MAX,
   type BotLevel,
+  UNLIMITED,
   type LobbyMessage,
   type LobbyPlayer,
   type RoomStatus,
@@ -67,6 +71,10 @@ export interface Timing {
   revealMs: number;
   /** Temps de préparation par défaut d'un nouveau salon (l'hôte peut le changer). */
   prepMs: number;
+  /** Quand tout le monde a choisi, on attend encore ce délai sans changement avant de clore : chacun peut réagir aux réservations. */
+  settleMs: number;
+  /** Révélation allongée d'autant quand une roulette départage des joueurs. */
+  rouletteMs: number;
 }
 
 const COLORS: readonly string[] = PLAYER_COLORS;
@@ -76,7 +84,19 @@ type Delayed = { clear(): void };
 
 export class GameRoom extends Room {
   /** Réglages de temps ; les tests les raccourcissent. */
-  static timing: Timing = { roundMs: 30_000, finalMs: 30_000, botMinMs: 1_500, botMaxMs: 6_000, reconnectSeconds: 60, tourMaxMs: 180_000, graceMs: 1_000, revealMs: 3_000, prepMs: 20_000 };
+  static timing: Timing = {
+    roundMs: 60_000,
+    finalMs: 60_000,
+    botMinMs: 3_000,
+    botMaxMs: 12_000,
+    reconnectSeconds: 60,
+    tourMaxMs: 180_000,
+    graceMs: 1_000,
+    revealMs: 5_000,
+    prepMs: 30_000,
+    settleMs: 3_000,
+    rouletteMs: 3_000,
+  };
 
   override maxClients = MAX_SEATS;
   private seats: Seat[] = [];
@@ -87,9 +107,12 @@ export class GameRoom extends Room {
   private deadline: number | null = null;
   /** Pendant la pause de révélation : la vue de chaque joueur figée sur la manche qui vient de se clore. */
   private revealViews: Map<PlayerId, PlayerView> | null = null;
+  private revealResolution: RoundResolution | null = null;
   /** Temps de préparation avant la première manche : joueurs déjà prêts. Null hors préparation. */
   private preparing: Set<PlayerId> | null = null;
   private roundTimer: Delayed | null = null;
+  /** Clôture anticipée quand plus personne n'est attendu (annulée si quelqu'un change d'avis). */
+  private settleTimer: Delayed | null = null;
   /** Temps restant de la phase quand le chrono est suspendu par une visite guidée. */
   private pausedMs: number | null = null;
   private botTimers: Delayed[] = [];
@@ -161,6 +184,13 @@ export class GameRoom extends Room {
       if (this.revealViews) return this.fail(client, "round_closing");
       if (this.preparing) return this.fail(client, "preparing");
       if (this.guard(client, () => submitAction(this.game!, seat.id, msg as never))) this.afterChange();
+    });
+    this.onMessage("vote", (client, msg: { freq?: unknown }) => {
+      const seat = this.seatOf(client);
+      if (!seat || !this.game) return this.fail(client, "not_playing");
+      if (this.revealViews) return this.fail(client, "round_closing");
+      if (this.preparing) return this.fail(client, "preparing");
+      if (this.guard(client, () => voteColor(this.game!, seat.id, (msg?.freq ?? null) as Frequency | null))) this.afterChange();
     });
     this.onMessage("tour", (client, msg: { active?: unknown }) => {
       const seat = this.seatOf(client);
@@ -246,8 +276,8 @@ export class GameRoom extends Room {
   // --- Partie -------------------------------------------------------------
 
   private startGame(): void {
-    const { echoes, maxMisses, maxRounds } = this.settings;
-    const config = { ...defaultConfig(this.seats.length), echoPerGame: echoes, maxMisses, maxRounds };
+    const { echoes, maxMisses, maxRounds, layout } = this.settings;
+    const config = { ...defaultConfig(this.seats.length), echoPerGame: echoes, maxMisses, maxRounds, layout };
     this.game = createGame(
       this.seats.map((s) => s.id),
       randomInt(2 ** 31),
@@ -262,20 +292,28 @@ export class GameRoom extends Room {
     this.syncLock();
     this.sendLobby();
     const prepMs = this.settings.prepSeconds * 1000;
-    if (prepMs > 0) this.beginPrep(prepMs);
+    if (prepMs > 0) this.beginPrep(this.unlimited() ? null : prepMs);
     else this.beginPhase();
   }
 
-  /** Temps de préparation : le chrono tourne, chacun peut rayer sa grille, personne n'agit encore. */
-  private beginPrep(ms: number): void {
+  /**
+   * Temps de préparation : le chrono tourne, chacun peut rayer sa grille, personne n'agit encore.
+   * Sans limite de temps (ms null), il dure jusqu'à ce que tous les humains soient prêts.
+   */
+  private beginPrep(ms: number | null): void {
     this.clearTimers();
     this.preparing = new Set(this.seats.filter((s) => s.bot && !s.replaced).map((s) => s.id));
-    this.pausedMs = null;
-    if (this.anyTouring()) {
-      this.deadline = null;
-      this.pausedMs = ms;
-    } else this.startClock(ms);
+    this.armClock(ms);
     this.sendViews();
+  }
+
+  /** Démarre le chrono de la phase, ou le met en attente si une visite guidée est ouverte. Rien sans limite de temps. */
+  private armClock(ms: number | null): void {
+    this.pausedMs = null;
+    this.deadline = null;
+    if (ms === null) return;
+    if (this.anyTouring()) this.pausedMs = ms;
+    else this.startClock(ms);
   }
 
   /**
@@ -296,12 +334,7 @@ export class GameRoom extends Room {
     const game = this.game!;
     this.clearTimers();
     if (game.status === "ended") return this.finish();
-    const ms = game.status === "final" ? this.finalMs() : this.roundMs();
-    this.pausedMs = null;
-    if (this.anyTouring()) {
-      this.deadline = null;
-      this.pausedMs = ms;
-    } else this.startClock(ms);
+    this.armClock(game.status === "final" ? this.finalMs() : this.roundMs());
     for (const seat of this.seats) if (seat.bot) this.scheduleBot(seat);
     this.sendViews();
   }
@@ -361,7 +394,7 @@ export class GameRoom extends Room {
       this.sendViews();
     } else if (!touring && this.pausedMs !== null) {
       // Petit délai de grâce pour reprendre ses esprits après la visite.
-      const ms = Math.max(this.pausedMs, Math.min(5_000, this.roundMs()));
+      const ms = Math.max(this.pausedMs, Math.min(5_000, this.roundMs() ?? 5_000));
       this.pausedMs = null;
       this.startClock(ms);
       this.sendViews();
@@ -379,12 +412,14 @@ export class GameRoom extends Room {
       // Vues figées sur la manche close, envoyées pendant la révélation.
       const frozen = new Map(this.seats.map((s) => [s.id, playerView(game, s.id)] as const));
       const answers = endRound(game);
-      const reveal = answers.size > 0 && GameRoom.timing.revealMs > 0;
+      const resolution = game.lastRound;
+      const reveal = (answers.size > 0 || (resolution?.votes.length ?? 0) > 0) && GameRoom.timing.revealMs > 0;
       if (reveal) {
         this.clearTimers();
         this.deadline = null;
         this.pausedMs = null;
         this.revealViews = frozen;
+        this.revealResolution = resolution;
         this.sendViews();
       }
       for (const [id, answer] of answers) {
@@ -392,8 +427,9 @@ export class GameRoom extends Room {
         seat?.client?.send("answer", answer);
       }
       if (reveal) {
-        // La manche suivante attend un instant : chacun voit sa réponse se placer.
-        this.roundTimer = this.clock.setTimeout(() => this.beginPhase(), GameRoom.timing.revealMs);
+        // La manche suivante attend un instant : chacun voit les prises, les roulettes et sa réponse se placer.
+        const roulette = resolution?.claims.some((c) => c.rivals.length > 0) ? GameRoom.timing.rouletteMs : 0;
+        this.roundTimer = this.clock.setTimeout(() => this.beginPhase(), GameRoom.timing.revealMs + roulette);
         return;
       }
     } else if (game.status === "final") {
@@ -402,13 +438,25 @@ export class GameRoom extends Room {
     this.beginPhase();
   }
 
-  /** Après une action : si plus personne n'est attendu, on clôt la manche sans attendre le chrono. */
+  /**
+   * Après une action ou un vote : si plus personne n'est attendu, la manche se clôt après un court délai
+   * sans changement (chacun peut encore réagir aux réservations des autres), sans attendre le chrono.
+   */
   private afterChange(): void {
     const game = this.game;
     if (!game) return;
     if (game.status === "ended") return this.finish();
-    if (game.status === "playing" && waitingFor(game).length === 0) this.closePhase();
-    else this.sendViews();
+    this.settleTimer?.clear();
+    this.settleTimer = null;
+    if (game.status === "playing" && waitingFor(game).length === 0) {
+      const settle = GameRoom.timing.settleMs;
+      if (settle <= 0) return this.closePhase();
+      this.settleTimer = this.clock.setTimeout(() => {
+        this.settleTimer = null;
+        if (this.game === game && game.status === "playing" && waitingFor(game).length === 0) this.closePhase();
+      }, settle);
+    }
+    this.sendViews();
   }
 
   private doAnnounce(seat: Seat, guess: Guess): void {
@@ -438,6 +486,7 @@ export class GameRoom extends Room {
       if (decision.guess) this.doAnnounce(seat, decision.guess);
       else if (decision.action && canAct(game, seat.id) && !game.players.find((p) => p.id === seat.id)!.pendingAction) {
         submitAction(game, seat.id, decision.action);
+        if (decision.vote) voteColor(game, seat.id, decision.vote);
         this.afterChange();
       }
     } catch (e) {
@@ -471,17 +520,26 @@ export class GameRoom extends Room {
 
   // --- Utilitaires --------------------------------------------------------
 
-  private roundMs(): number {
-    return this.settings.roundSeconds * 1000;
+  private unlimited(): boolean {
+    return this.settings.roundSeconds === UNLIMITED;
   }
 
-  /** Les annonces finales gardent au moins leur durée par défaut : saisir 4 numéros prend du temps. */
-  private finalMs(): number {
-    return Math.max(GameRoom.timing.finalMs, this.roundMs());
+  /** Durée d'une manche, null sans limite de temps. */
+  private roundMs(): number | null {
+    return this.unlimited() ? null : this.settings.roundSeconds * 1000;
+  }
+
+  /** Les annonces finales gardent au moins leur durée par défaut : saisir 4 numéros prend du temps. Null sans limite. */
+  private finalMs(): number | null {
+    const round = this.roundMs();
+    return round === null ? null : Math.max(GameRoom.timing.finalMs, round);
   }
 
   private clearTimers(): void {
     this.revealViews = null;
+    this.revealResolution = null;
+    this.settleTimer?.clear();
+    this.settleTimer = null;
     this.preparing = null;
     this.roundTimer?.clear();
     this.roundTimer = null;
@@ -550,7 +608,7 @@ export class GameRoom extends Room {
       botLevel: s.replaced ? null : s.botLevel,
       connected: s.bot !== null || s.client !== null,
     }));
-    return { code: this.roomId, hostId: this.hostId, status: this.status, players, settings: this.settings, roundSeconds: this.roundMs() / 1000, finalSeconds: this.finalMs() / 1000, prepSeconds: this.settings.prepSeconds };
+    return { code: this.roomId, hostId: this.hostId, status: this.status, players, settings: this.settings, roundSeconds: (this.roundMs() ?? 0) / 1000, finalSeconds: (this.finalMs() ?? 0) / 1000, prepSeconds: this.settings.prepSeconds };
   }
 
   private sendLobby(): void {
@@ -570,6 +628,7 @@ export class GameRoom extends Room {
         ? { ready: [...this.preparing], waitingFor: this.seats.filter((s) => s.bot === null).map((s) => s.id) }
         : null,
       ranking: game.status === "ended" ? ranking(game) : null,
+      resolution: frozen ? this.revealResolution : null,
     };
     seat.client.send("view", msg);
   }

@@ -1,6 +1,6 @@
 import { candidatesByPosition, possibleCodes, type Code } from "./knowledge.js";
 import { createRng, randInt, type Rng } from "./rng.js";
-import type { Action, Guess } from "./types.js";
+import type { Action, Frequency, Guess } from "./types.js";
 import type { PlayerView } from "./view.js";
 
 export type BotLevel = "facile" | "normal";
@@ -8,6 +8,8 @@ export type BotLevel = "facile" | "normal";
 export interface BotDecision {
   readonly action: Action | null;
   readonly guess: Guess | null;
+  /** Couleur à voter pour remplir le radar (null : pas d'avis). */
+  readonly vote?: Frequency | null;
 }
 
 /** Score d'une action : somme des carrés des tailles de groupes de réponses (plus petit = plus informatif). */
@@ -45,6 +47,8 @@ export function bestAction(view: PlayerView, codes: readonly Code[]): Action | n
       // Écho limité : on ne le dépense que s'il est nettement meilleur.
       score = splitScore(codes, (c) => c[action.beacon]! % 2 === 0) / 0.8;
     }
+    // Un signal déjà réservé par un autre se joue à la roulette : on lui préfère un signal libre à peine moins bon.
+    if (action.kind !== "echo" && view.players.some((p) => p.id !== view.me && p.claim === action.signal)) score *= 1.3;
     if (!best || score < best.score) best = { action, score };
   }
   return best?.action ?? null;
@@ -71,6 +75,17 @@ export function likeliestGuess(codes: readonly Code[]): Guess | null {
   return [...best] as unknown as Guess;
 }
 
+/** Vote du bot : la couleur de la balise la plus incertaine, parmi celles qu'on peut encore voter. */
+export function bestVote(view: PlayerView, codes: readonly Code[]): Frequency | null {
+  let best: { freq: Frequency; spread: number } | null = null;
+  view.myBeacons.forEach((b, i) => {
+    if (!view.votable.includes(b.freq)) return;
+    const spread = new Set(codes.map((c) => c[i])).size;
+    if (!best || spread > best.spread) best = { freq: b.freq, spread };
+  });
+  return (best as { freq: Frequency } | null)?.freq ?? view.votable[0] ?? null;
+}
+
 export class Bot {
   private readonly rng: Rng;
   constructor(
@@ -92,8 +107,9 @@ export class Bot {
     if (!view.canAct) return { action: null, guess: null };
     if (this.level === "facile" && this.rng() < 0.5) {
       const options = candidateActions(view);
-      return { action: options[randInt(this.rng, options.length)] ?? null, guess: null };
+      const vote = view.votable[randInt(this.rng, view.votable.length)] ?? null;
+      return { action: options[randInt(this.rng, options.length)] ?? null, guess: null, vote };
     }
-    return { action: bestAction(view, codes), guess: null };
+    return { action: bestAction(view, codes), guess: null, vote: bestVote(view, codes) };
   }
 }

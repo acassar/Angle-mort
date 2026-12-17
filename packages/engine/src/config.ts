@@ -3,11 +3,15 @@ import type { GameConfig } from "./types.js";
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 8;
 
-/** Nombre de signaux par fréquence selon la taille de la table (voir le plan, règles v1). */
+/**
+ * Nombre de signaux par fréquence selon la taille de la table.
+ * Chaque manche, chaque joueur peut prendre un signal du radar : la pioche doit tenir au moins 7 à 8 manches pleines.
+ */
 export function signalsPerFrequency(players: number): number {
-  if (players <= 4) return 12;
-  if (players <= 6) return 15;
-  return 18;
+  if (players <= 3) return 12;
+  if (players <= 5) return 16;
+  if (players <= 6) return 20;
+  return 24;
 }
 
 export function defaultConfig(players: number): GameConfig {
@@ -16,8 +20,9 @@ export function defaultConfig(players: number): GameConfig {
   }
   return {
     signalsPerFrequency: signalsPerFrequency(players),
-    radarStart: 3,
-    radarMax: 5,
+    radarStart: players + 1,
+    radarMax: players + 1,
+    layout: "reguliere",
     echoPerGame: 2,
     jamRounds: 2,
     maxMisses: 2,

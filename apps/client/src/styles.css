@@ -139,7 +139,24 @@ button.hidden-tile { cursor: pointer; }
 .opp-tiles { display: flex; gap: 4px; }
 .radar-box { margin: 10px 10px 0; padding: 10px 12px; border-radius: 16px; background: #0f1a2c; border: 1px solid #1f3b45; }
 .label-radar { font-family: var(--display); font-weight: 700; letter-spacing: 1px; font-size: 12px; color: var(--accent); text-transform: uppercase; }
-.radar-tiles { display: flex; gap: 9px; justify-content: center; margin-top: 8px; }
+.radar-tiles { display: flex; gap: 8px 9px; justify-content: center; flex-wrap: wrap; margin-top: 8px; }
+.radar-slot { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.claimers { display: flex; justify-content: center; min-height: 22px; }
+.claimer { display: inline-flex; border-radius: 50%; margin: 0 -3px; transition: transform 0.12s, opacity 0.3s; }
+.claimer.is-me { box-shadow: 0 0 0 2px var(--accent); }
+.radar-slot.is-contested .claimers { animation: contested 1.2s ease-in-out infinite; }
+.claimer.is-lit { transform: scale(1.35); z-index: 1; box-shadow: 0 0 0 2px var(--warn); }
+.claimer.is-lost { opacity: 0.35; }
+@keyframes contested { 50% { filter: drop-shadow(0 0 4px var(--warn)); } }
+.vote-row { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.vote-label { flex: 1 1 100%; }
+.vote-btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; border-radius: 10px; background: var(--tile); border: 1px solid var(--line); cursor: pointer; }
+.vote-btn.is-on { border: 2px solid var(--freq); box-shadow: 0 0 0 3px color-mix(in srgb, var(--freq) 25%, transparent); }
+.vote-btn:disabled { opacity: 0.4; cursor: default; }
+.vote-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--freq); display: inline-block; }
+.vote-dot.inline { width: 10px; height: 10px; vertical-align: -1px; }
+.vote-count { font-weight: 600; font-size: 13px; }
+.resolution { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; min-height: 36px; }
 .archives { display: flex; gap: 5px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
 .my-code { margin: 12px 12px 0; display: flex; flex-direction: column; gap: 6px; }
 .my-tiles { display: flex; justify-content: space-between; gap: 8px; }
@@ -166,6 +183,7 @@ button.hidden-tile { cursor: pointer; }
 .actions { margin-top: auto; padding: 10px 12px 22px; display: flex; flex-direction: column; gap: 8px; }
 .status-line { margin: 0; min-height: 20px; color: var(--muted); font-size: 12px; text-align: center; }
 .action-row { display: flex; gap: 8px; }
+.action-btn.is-chosen { border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
 .action-btn { flex: 1; min-height: 56px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 6px 2px; cursor: pointer; }
 .action-btn:not(:disabled) { border-color: var(--accent); background: #12332f; }
 .action-btn:disabled { opacity: 0.5; cursor: not-allowed; }
