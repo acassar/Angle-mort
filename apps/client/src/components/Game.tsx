@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
-import { autoStruck, beaconHints, commonKnowledge, type Action, type Frequency, type Guess, type PlayerView, type Signal } from "@angle-mort/engine";
+import { autoStruck, beaconHints, commonKnowledge, type Action, type Guess, type PlayerView, type Signal } from "@angle-mort/engine";
 import { allowsAutoHelp, showsHints, type LobbyMessage } from "@angle-mort/protocol";
 import type { GameMessage } from "../net";
 import { useI18n } from "../i18n";
@@ -82,7 +82,6 @@ export function Game({
   lobby,
   lastAnswer,
   onAction,
-  onVote,
   onAnnounce,
   onTour,
   onReady,
@@ -94,7 +93,6 @@ export function Game({
   lobby: LobbyMessage;
   lastAnswer: Answer | null;
   onAction: (a: Action) => void;
-  onVote: (f: Frequency | null) => void;
   onAnnounce: (g: Guess) => void;
   onTour: (active: boolean) => void;
   onReady: () => void;
@@ -230,7 +228,6 @@ export function Game({
   const activeCount = view.players.filter((p) => !p.eliminated && p.decodedAtRound === null && !p.jammed).length;
   // Tant que la manche n'est pas close, on peut changer d'action : la nouvelle remplace l'ancienne.
   const canPick = view.canAct && !revealing && !preparing;
-  const canVote = view.status === "playing" && me.decodedAtRound === null && !me.eliminated && !revealing && !preparing;
   const humans = preparing?.waitingFor.length ?? 0;
   const readyHumans = preparing ? preparing.waitingFor.filter((id) => preparing.ready.includes(id)).length : 0;
 
@@ -329,8 +326,6 @@ export function Game({
             names={names}
             selected={signal}
             onPick={canPick ? (n) => setSignal(signal === n ? null : n) : undefined}
-            canVote={canVote}
-            onVote={onVote}
             resolution={msg.resolution ?? null}
           />
 

@@ -100,13 +100,11 @@ try {
   await guest.locator(".radar-tiles .tile").first().waitFor();
   await guest.screenshot({ path: `${SHOTS}4-partie-ordinateur.png` });
 
-  // L'hôte situe un signal (visible de tous sous le signal) et vote une couleur, l'invité fait un Écho.
+  // L'hôte situe un signal (visible de tous sous le signal), l'invité fait un Écho.
   await host.locator(".radar-tiles .tile").first().click();
   await host.getByRole("button", { name: /Situer/ }).click();
-  await host.locator(".vote-btn").nth(2).click();
   await guest.locator(".radar-slot").first().locator(".claimer").first().waitFor();
-  await guest.locator(".vote-btn.is-on, .vote-btn .vote-count:text('1')").first().waitFor();
-  await host.screenshot({ path: `${SHOTS}4b-reserve-vote.png` });
+  await host.screenshot({ path: `${SHOTS}4b-reserve.png` });
   await guest.locator(".my-tiles .hidden-tile").nth(1).click();
   await guest.getByRole("button", { name: /Echo/ }).click();
   // Situer : pas de fenêtre, le signal se range dans la file pendant la pause de fin de manche.
@@ -129,7 +127,10 @@ try {
   await host.waitForTimeout(400);
   await host.screenshot({ path: `${SHOTS}5r-roulette.png` });
   await host.getByText(/prends? le \d+/).waitFor({ timeout: 6000 });
-  await host.screenshot({ path: `${SHOTS}5s-roulette-fin.png` });
+  // Le perdant voit le signal qu'il reçoit à la place.
+  const loser = (await host.locator(".lost-notice").count()) > 0 ? host : guest;
+  await loser.locator(".lost-notice").waitFor();
+  await loser.screenshot({ path: `${SHOTS}5s-roulette-fin.png` });
   await guest.locator(".my-tiles .situated-gap .tile.is-selected").waitFor({ timeout: 15000 });
   await guest.waitForTimeout(800);
   await guest.screenshot({ path: `${SHOTS}5c-situe-ordinateur.png` });

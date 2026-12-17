@@ -1,4 +1,4 @@
-import { LAYOUTS, type Action, type AnnounceResult, type Answer, type Frequency, type Guess, type Layout, type PlayerId, type PlayerView, type RankingEntry, type RoundResolution } from "@angle-mort/engine";
+import { LAYOUTS, type Action, type AnnounceResult, type Answer, type Guess, type Layout, type PlayerId, type PlayerView, type RankingEntry, type RoundResolution } from "@angle-mort/engine";
 
 /** Messages échangés entre le client et le serveur. Le serveur n'envoie que des codes, jamais de texte : le client traduit. */
 export type BotLevel = "facile" | "normal";
@@ -116,7 +116,7 @@ export interface ViewMessage {
     readonly waitingFor: readonly PlayerId[];
   } | null;
   readonly ranking: readonly RankingEntry[] | null;
-  /** Pendant la révélation : prises, roulettes et vote de la manche qui vient de se clore. */
+  /** Pendant la révélation : prises et roulettes de la manche qui vient de se clore. */
   readonly resolution: RoundResolution | null;
 }
 
@@ -137,8 +137,6 @@ export interface ClientMessages {
   ready: Record<string, never>;
   backToLobby: Record<string, never>;
   action: Action;
-  /** Couleur des signaux qui rempliront le radar (null retire le vote). */
-  vote: { freq: Frequency | null };
   announce: { guess: Guess };
 }
 

@@ -13,7 +13,6 @@ import {
   ranking,
   signalAt,
   submitAction,
-  voteColor,
   waitingFor,
   type Guess,
 } from "../src/index.js";
@@ -116,7 +115,6 @@ describe("actions", () => {
     expect(err(() => submitAction(s, "p1", { kind: "situer", signal: "3" } as never))).toBe("invalid_action");
     submitAction(s, "p1", { kind: "situer", signal: s.radar[0]! });
     expect(waitingFor(s)).toEqual(["p2"]);
-    expect(err(() => voteColor(s, "p1", "violet" as never))).toBe("invalid_color");
   });
 
   it("limite les Échos à 2 par partie", () => {
@@ -169,27 +167,6 @@ describe("actions", () => {
     expect((answers.get(c1.got === a ? "p2" : "p1") as { signal: number }).signal).toBe(loserGot);
     expect(new Set(s.archives)).toEqual(new Set([a, d, loserGot]));
     expect(s.radar).toHaveLength(4);
-  });
-
-  it("complète le radar avec la couleur la plus votée", () => {
-    const s = createGame(ids(3), 12);
-    const take = s.radar.slice(0, 3);
-    take.forEach((n, i) => submitAction(s, `p${i + 1}`, { kind: "situer", signal: n }));
-    voteColor(s, "p1", "vert");
-    voteColor(s, "p2", "vert");
-    voteColor(s, "p3", "bleu");
-    endRound(s);
-    expect(s.lastRound!.color).toBe("vert");
-    expect(s.lastRound!.added).toHaveLength(3);
-    for (const n of s.lastRound!.added) expect(s.signals[n]!.freq).toBe("vert");
-    expect(getPlayer(s, "p1").vote).toBeNull();
-  });
-
-  it("refuse de voter une couleur épuisée", () => {
-    const s = createGame(ids(2), 12);
-    s.pile = s.pile.filter((n) => s.signals[n]!.freq !== "rouge");
-    expect(() => voteColor(s, "p1", "rouge")).toThrow(GameError);
-    expect(playerView(s, "p1").votable).not.toContain("rouge");
   });
 
   it("passe aux annonces finales quand radar et pioche sont vides", () => {

@@ -3,7 +3,7 @@
  * Usage : pnpm simulate [parties par configuration] [fichier de sortie markdown]
  */
 import { writeFileSync } from "node:fs";
-import { Bot, announce, createGame, defaultConfig, endRound, playerView, submitAction, voteColor, type GameConfig } from "../src/index.js";
+import { Bot, announce, createGame, defaultConfig, endRound, playerView, submitAction, type GameConfig } from "../src/index.js";
 
 interface Result {
   firstDecode: number | null;
@@ -29,10 +29,7 @@ function play(players: number, seed: number, config: GameConfig): Result {
         const wasFinal = s.status === "final";
         const r = announce(s, id, d.guess);
         if (r.decoded && firstDecode === null && !wasFinal) firstDecode = s.round;
-      } else if (d.action) {
-        submitAction(s, id, d.action);
-        if (d.vote) voteColor(s, id, d.vote);
-      }
+      } else if (d.action) submitAction(s, id, d.action);
     }
     if (s.status === "playing") endRound(s);
   }
@@ -62,7 +59,7 @@ for (let n = 2; n <= 8; n++) lines.push(row("aléatoire", n, games, (p) => ({ ..
 const report = `# Rapport d'équilibrage
 
 Généré par \`pnpm simulate ${games}\` : ${games} parties par ligne, bots « normal » qui déduisent parfaitement et annoncent dès qu'un seul code reste possible.
-Chaque manche, les bots réservent un signal du radar (un signal déjà réservé compte comme moins intéressant), les conflits se règlent à la roulette, et chacun vote pour la couleur de sa balise la plus incertaine.
+Chaque manche, les bots réservent un signal du radar (un signal déjà réservé compte comme moins intéressant), les conflits se règlent à la roulette, et le radar est complété au hasard.
 « régulière » : motif fixe de couleurs (vague de 8) et de lunes (cycle de 3) ; « aléatoire » : tirés au hasard à chaque partie.
 Des humains mettront plus de manches ; ce qui compte ici, c'est que la durée reste stable quelle que soit la taille de la table.
 
