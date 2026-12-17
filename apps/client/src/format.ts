@@ -12,8 +12,6 @@ export function answerText(t: T, a: Answer): string {
       return t("answer.situer.mid", { s: a.signal, a: t(ordKey(a.below - 1)), b: t(ordKey(a.below)) });
     case "comparer":
       return t(a.samePhase ? "answer.comparer.same" : "answer.comparer.diff", { pos: t(ordKey(a.beacon)), s: a.signal });
-    case "echo":
-      return t(a.even ? "answer.echo.even" : "answer.echo.odd", { pos: t(ordKey(a.beacon)) });
   }
 }
 

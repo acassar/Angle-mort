@@ -21,12 +21,15 @@ export function RadarBox({
   selected,
   onPick,
   resolution,
+  onRouletteDone,
 }: {
   view: PlayerView;
   names: Names;
   selected: number | null;
   onPick: ((n: number) => void) | undefined;
   resolution: RoundResolution | null;
+  /** Fin de la roulette de cette résolution : le jeu peut montrer les réponses gardées de côté. */
+  onRouletteDone?: (resolution: RoundResolution) => void;
 }) {
   const { t } = useI18n();
   const fresh = new Set(view.lastRound?.added ?? []);
@@ -34,6 +37,9 @@ export function RadarBox({
   const roulette = useRoulette(resolution);
   const spinning = [...roulette.values()].some((r) => !r.done);
   const lost = useLostNotice(resolution, view.me, spinning);
+  useEffect(() => {
+    if (resolution && roulette.size > 0 && !spinning) onRouletteDone?.(resolution);
+  }, [resolution, roulette.size, spinning, onRouletteDone]);
 
   return (
     <section className="radar-box" aria-label={t("game.radar")}>

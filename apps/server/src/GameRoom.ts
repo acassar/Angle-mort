@@ -111,6 +111,8 @@ export class GameRoom extends Room {
   private roundTimer: Delayed | null = null;
   /** Clôture anticipée quand plus personne n'est attendu (annulée si quelqu'un change d'avis). */
   private settleTimer: Delayed | null = null;
+  /** Fin de la phase de confirmation (horloge du serveur), null hors confirmation. */
+  private settleDeadline: number | null = null;
   /** Temps restant de la phase quand le chrono est suspendu par une visite guidée. */
   private pausedMs: number | null = null;
   private botTimers: Delayed[] = [];
@@ -267,8 +269,8 @@ export class GameRoom extends Room {
   // --- Partie -------------------------------------------------------------
 
   private startGame(): void {
-    const { echoes, maxMisses, maxRounds, layout } = this.settings;
-    const config = { ...defaultConfig(this.seats.length), echoPerGame: echoes, maxMisses, maxRounds, layout };
+    const { maxMisses, maxRounds, layout } = this.settings;
+    const config = { ...defaultConfig(this.seats.length), maxMisses, maxRounds, layout };
     this.game = createGame(
       this.seats.map((s) => s.id),
       randomInt(2 ** 31),
@@ -439,11 +441,15 @@ export class GameRoom extends Room {
     if (game.status === "ended") return this.finish();
     this.settleTimer?.clear();
     this.settleTimer = null;
+    this.settleDeadline = null;
     if (game.status === "playing" && waitingFor(game).length === 0) {
+      // Phase de confirmation : tout le monde a choisi, chacun peut encore changer ; un changement la relance.
       const settle = GameRoom.timing.settleMs;
       if (settle <= 0) return this.closePhase();
+      this.settleDeadline = Date.now() + settle;
       this.settleTimer = this.clock.setTimeout(() => {
         this.settleTimer = null;
+        this.settleDeadline = null;
         if (this.game === game && game.status === "playing" && waitingFor(game).length === 0) this.closePhase();
       }, settle);
     }
@@ -530,6 +536,7 @@ export class GameRoom extends Room {
     this.revealResolution = null;
     this.settleTimer?.clear();
     this.settleTimer = null;
+    this.settleDeadline = null;
     this.preparing = null;
     this.roundTimer?.clear();
     this.roundTimer = null;
@@ -619,6 +626,7 @@ export class GameRoom extends Room {
         : null,
       ranking: game.status === "ended" ? ranking(game) : null,
       resolution: frozen ? this.revealResolution : null,
+      confirmingMs: !frozen && this.settleDeadline !== null ? Math.max(0, this.settleDeadline - Date.now()) : null,
     };
     seat.client.send("view", msg);
   }

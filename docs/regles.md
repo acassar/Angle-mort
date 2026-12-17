@@ -24,14 +24,14 @@ Le paquet grossit avec la table : chaque manche, chaque joueur peut retirer un s
 2. Pendant la manche (60 secondes par défaut, de 30 s à 2 min, ou sans limite), chaque joueur choisit **une** action :
    - **Situer** un signal du radar : combien de ses balises sont plus petites que ce signal.
    - **Comparer** un signal du radar avec une de ses balises : même phase ou non.
-   - **Écho** (2 fois par partie) : une de ses balises est-elle paire ou impaire.
 
-   Situer et Comparer **réservent** le signal : tout le monde voit qui veut quel signal. On peut changer d'avis jusqu'à la clôture.
-3. Clôture : la manche se termine à la fin du chrono, ou 3 secondes après que tout le monde a choisi sans changer d'avis (sans limite de temps : uniquement ainsi).
+   Chaque action **réserve** le signal : tout le monde voit qui veut quel signal. On peut changer d'avis jusqu'à la clôture.
+   (L'action Écho, qui donnait la parité d'une balise, a été retirée : trop forte.)
+3. Clôture : la manche se termine à la fin du chrono, ou après une **phase de confirmation** de 3 secondes quand tout le monde a choisi (sans limite de temps : uniquement ainsi). Pendant la confirmation, toucher un autre signal change directement son choix et relance les 3 secondes.
    - Si plusieurs joueurs ont réservé le même signal, une **roulette** désigne celui qui le prend. Les autres reçoivent au hasard un signal du radar que personne n'a réservé (sinon de la pioche), et leur action s'applique à ce signal ; l'app leur montre ce signal quelques secondes.
    - Les signaux pris partent aux **archives** (visibles). Ceux que personne n'a pris restent sur le radar.
    - Le radar est complété jusqu'à x + 1 avec des signaux tirés au hasard dans la pioche ; ils brillent quelques secondes à leur arrivée.
-4. Les réponses sont privées et arrivent à la clôture. Quand radar et pioche sont vides, on passe aux annonces finales.
+4. Les réponses sont privées et arrivent à la clôture, après la roulette s'il y en a une. Comparer s'affiche sur la balise : coche verte (même phase) ou croix rouge. Quand radar et pioche sont vides, on passe aux annonces finales.
 
 ## Annonce « Décoder »
 - Possible à tout moment : le joueur donne ses 4 numéros. La première annonce juste gagne.

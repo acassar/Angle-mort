@@ -5,7 +5,6 @@ export type GameErrorCode =
   | "signal_not_on_radar"
   | "invalid_action"
   | "invalid_beacon"
-  | "no_echo_left"
   | "cannot_announce"
   | "invalid_guess";
 

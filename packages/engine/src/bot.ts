@@ -28,8 +28,6 @@ export function candidateActions(view: PlayerView): Action[] {
     actions.push({ kind: "situer", signal });
     for (let beacon = 0; beacon < 4; beacon++) actions.push({ kind: "comparer", signal, beacon });
   }
-  const me = view.players.find((p) => p.id === view.me);
-  if (me && me.echoLeft > 0) for (let beacon = 0; beacon < 4; beacon++) actions.push({ kind: "echo", beacon });
   return actions;
 }
 
@@ -38,15 +36,12 @@ export function bestAction(view: PlayerView, codes: readonly Code[]): Action | n
   for (const action of candidateActions(view)) {
     let score: number;
     if (action.kind === "situer") score = splitScore(codes, (c) => c.filter((n) => n < action.signal).length);
-    else if (action.kind === "comparer") {
+    else {
       const phase = view.signals[action.signal]!.phase;
       score = splitScore(codes, (c) => view.signals[c[action.beacon]!]!.phase === phase);
-    } else {
-      // Écho limité : on ne le dépense que s'il est nettement meilleur.
-      score = splitScore(codes, (c) => c[action.beacon]! % 2 === 0) / 0.8;
     }
     // Un signal déjà réservé par un autre se joue à la roulette : on lui préfère un signal libre à peine moins bon.
-    if (action.kind !== "echo" && view.players.some((p) => p.id !== view.me && p.claim === action.signal)) score *= 1.3;
+    if (view.players.some((p) => p.id !== view.me && p.claim === action.signal)) score *= 1.3;
     if (!best || score < best.score) best = { action, score };
   }
   return best?.action ?? null;

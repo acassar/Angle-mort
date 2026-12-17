@@ -39,8 +39,6 @@ export interface GameSettings {
   readonly difficulty: Difficulty;
   /** Temps de préparation avant la première manche, en secondes (0 = on commence tout de suite). */
   readonly prepSeconds: number;
-  /** Échos par joueur et par partie. */
-  readonly echoes: number;
   /** Annonces ratées avant l'élimination. */
   readonly maxMisses: number;
   /** Manches avant les annonces finales. */
@@ -69,12 +67,11 @@ export function showsHints(d: Difficulty): boolean {
 export const SETTING_CHOICES = {
   roundSeconds: [30, 45, 60, 90, 120, UNLIMITED],
   prepSeconds: [0, 15, 30, 60, 90],
-  echoes: [0, 1, 2, 3],
   maxMisses: [1, 2, 3],
   maxRounds: [10, 15, 20, 30],
 } as const satisfies Record<string, readonly number[]>;
 
-export const DEFAULT_SETTINGS: GameSettings = { roundSeconds: 60, difficulty: "facile", prepSeconds: 30, echoes: 2, maxMisses: 2, maxRounds: 20, layout: "reguliere" };
+export const DEFAULT_SETTINGS: GameSettings = { roundSeconds: 60, difficulty: "facile", prepSeconds: 30, maxMisses: 2, maxRounds: 20, layout: "reguliere" };
 
 /** Applique un changement de réglages venu du client, en ignorant les valeurs non proposées. */
 export function mergeSettings(current: GameSettings, patch: unknown): GameSettings {
@@ -88,7 +85,6 @@ export function mergeSettings(current: GameSettings, patch: unknown): GameSettin
     roundSeconds: pick("roundSeconds"),
     difficulty: (DIFFICULTIES as readonly unknown[]).includes(p.difficulty) ? (p.difficulty as Difficulty) : current.difficulty,
     prepSeconds: pick("prepSeconds"),
-    echoes: pick("echoes"),
     maxMisses: pick("maxMisses"),
     maxRounds: pick("maxRounds"),
     layout: (LAYOUTS as readonly unknown[]).includes(p.layout) ? (p.layout as Layout) : current.layout,
@@ -118,6 +114,11 @@ export interface ViewMessage {
   readonly ranking: readonly RankingEntry[] | null;
   /** Pendant la révélation : prises et roulettes de la manche qui vient de se clore. */
   readonly resolution: RoundResolution | null;
+  /**
+   * Phase de confirmation : tout le monde a choisi, la manche se clôt dans ce délai (ms) sauf changement,
+   * qui la relance. Null hors confirmation.
+   */
+  readonly confirmingMs: number | null;
 }
 
 export interface PublicEvent {

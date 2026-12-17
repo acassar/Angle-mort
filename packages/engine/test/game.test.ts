@@ -75,7 +75,7 @@ describe("mise en place", () => {
 });
 
 describe("actions", () => {
-  it("répond correctement à Situer, Comparer et Écho", () => {
+  it("répond correctement à Situer et Comparer", () => {
     const s = createGame(ids(2), 3);
     const p = getPlayer(s, "p1");
     const signal = s.radar[0]!;
@@ -91,10 +91,7 @@ describe("actions", () => {
       beacon: 2,
       samePhase: s.signals[p2.code[2]!]!.phase === s.signals[other]!.phase,
     });
-    submitAction(s, "p1", { kind: "echo", beacon: 1 });
-    expect(endRound(s).get("p1")).toEqual({ kind: "echo", beacon: 1, even: p.code[1]! % 2 === 0 });
-    expect(p.echoLeft).toBe(1);
-    expect(p.answers).toHaveLength(2);
+    expect(p.answers).toHaveLength(1);
   });
 
   it("refuse les actions invalides", () => {
@@ -110,20 +107,12 @@ describe("actions", () => {
     };
     expect(err(() => submitAction(s, "zz", { kind: "situer", signal: s.radar[0]! }))).toBe("unknown_player");
     expect(err(() => submitAction(s, "p1", { kind: "situer", signal: off }))).toBe("signal_not_on_radar");
-    expect(err(() => submitAction(s, "p1", { kind: "echo", beacon: 4 }))).toBe("invalid_beacon");
+    expect(err(() => submitAction(s, "p1", { kind: "comparer", signal: s.radar[0]!, beacon: 4 }))).toBe("invalid_beacon");
+    expect(err(() => submitAction(s, "p1", { kind: "echo", beacon: 0 } as never))).toBe("invalid_action");
     expect(err(() => submitAction(s, "p1", { kind: "x", signal: s.radar[0]!, beacon: 0 } as never))).toBe("invalid_action");
     expect(err(() => submitAction(s, "p1", { kind: "situer", signal: "3" } as never))).toBe("invalid_action");
     submitAction(s, "p1", { kind: "situer", signal: s.radar[0]! });
     expect(waitingFor(s)).toEqual(["p2"]);
-  });
-
-  it("limite les Échos à 2 par partie", () => {
-    const s = createGame(ids(2), 5);
-    for (let i = 0; i < 2; i++) {
-      submitAction(s, "p1", { kind: "echo", beacon: 0 });
-      endRound(s);
-    }
-    expect(() => submitAction(s, "p1", { kind: "echo", beacon: 0 })).toThrow(GameError);
   });
 
   it("on peut changer d'action jusqu'à la clôture", () => {

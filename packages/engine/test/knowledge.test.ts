@@ -82,11 +82,8 @@ describe("indices sous les balises", () => {
     const file = ["rouge", "ambre", "vert", "bleu"] as const;
     // Sans réponse : rien de rayé, tout reste possible dans l'ordre de la file.
     expect(beaconHints(file, table, new Set()).map((h) => h.candidates)).toEqual([[1, 5, 9, 13], [2, 6, 10, 14], [3, 7, 11, 15], [4, 8, 12, 16]]);
-    // « Le 12 est plus grand que toutes tes balises » et « Ta 2e balise est paire » (toutes les ambres sont paires ici : on prend la 3e, impaire).
-    const hints = beaconHints(file, table, new Set(), [
-      { kind: "situer", signal: 12, below: 4 },
-      { kind: "echo", beacon: 2, even: false },
-    ]);
+    // « Le 12 est plus grand que toutes tes balises » : la file se resserre sous 12.
+    const hints = beaconHints(file, table, new Set(), [{ kind: "situer", signal: 12, below: 4 }]);
     expect(Math.max(...hints.flatMap((h) => h.candidates))).toBeLessThan(12);
     expect(hints[2]!.parity).toBe("odd");
     expect(hints[3]!.candidates).toEqual([4, 8]);

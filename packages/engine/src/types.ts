@@ -22,14 +22,12 @@ export type PlayerId = string;
 
 export type Action =
   | { readonly kind: "situer"; readonly signal: number }
-  | { readonly kind: "comparer"; readonly signal: number; readonly beacon: number }
-  | { readonly kind: "echo"; readonly beacon: number };
+  | { readonly kind: "comparer"; readonly signal: number; readonly beacon: number };
 
 /** Réponse privée renvoyée au joueur qui a choisi l'action. */
 export type Answer =
   | { readonly kind: "situer"; readonly signal: number; readonly below: number }
-  | { readonly kind: "comparer"; readonly signal: number; readonly beacon: number; readonly samePhase: boolean }
-  | { readonly kind: "echo"; readonly beacon: number; readonly even: boolean };
+  | { readonly kind: "comparer"; readonly signal: number; readonly beacon: number; readonly samePhase: boolean };
 
 /** Annonce : un numéro par position de balise (file triée, de 0 à 3). */
 export type Guess = readonly [number, number, number, number];
@@ -40,7 +38,6 @@ export interface PlayerState {
   readonly id: PlayerId;
   /** Numéros des 4 balises, triés par ordre croissant. Secret pour le joueur lui-même. */
   readonly code: readonly [number, number, number, number];
-  echoLeft: number;
   misses: number;
   /** Le joueur ne peut ni agir ni annoncer tant que round <= jammedThrough
    *  (après une annonce ratée : le reste de la manche en cours, puis 2 manches pleines). */
@@ -104,7 +101,6 @@ export interface GameConfig {
   /** Taille du radar : complété jusqu'à ce nombre à chaque manche (joueurs + 1). */
   readonly radarMax: number;
   readonly layout: Layout;
-  readonly echoPerGame: number;
   readonly jamRounds: number;
   readonly maxMisses: number;
   readonly maxRounds: number;

@@ -12,7 +12,6 @@ export interface PlayerPublicView {
   readonly id: PlayerId;
   /** Code visible : null pour le joueur qui regarde (sauf en fin de partie). */
   readonly code: readonly number[] | null;
-  readonly echoLeft: number;
   readonly jammed: boolean;
   readonly eliminated: boolean;
   readonly decodedAtRound: number | null;
@@ -59,12 +58,11 @@ export function playerView(state: GameState, me: PlayerId): PlayerView {
     players: state.players.map((p) => ({
       id: p.id,
       code: p.id === me && !reveal ? null : [...p.code],
-      echoLeft: p.echoLeft,
       jammed: state.status === "playing" && isJammed(state, p),
       eliminated: p.eliminated,
       decodedAtRound: p.decodedAtRound,
       hasActed: p.pendingAction !== null,
-      claim: p.pendingAction && p.pendingAction.kind !== "echo" ? p.pendingAction.signal : null,
+      claim: p.pendingAction?.signal ?? null,
     })),
     myBeacons: self.code.map((n, position) => ({
       position,

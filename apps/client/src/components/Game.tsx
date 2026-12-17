@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
-import { autoStruck, beaconHints, commonKnowledge, type Action, type Guess, type PlayerView, type Signal } from "@angle-mort/engine";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { autoStruck, beaconHints, commonKnowledge, type Action, type Guess, type RoundResolution } from "@angle-mort/engine";
 import { allowsAutoHelp, showsHints, type LobbyMessage } from "@angle-mort/protocol";
 import type { GameMessage } from "../net";
 import { useI18n } from "../i18n";
@@ -50,6 +50,9 @@ export function useHelp(): [boolean, (v: boolean) => void] {
 }
 
 const MARKS_KEY = "angle-mort:marks:";
+
+/** Durée de la phase de confirmation annoncée par le serveur (barre du chrono). */
+const CONFIRM_MS = 3_000;
 
 /** Numéros rayés à la main dans le carnet, gardés le temps de la partie (rechargement compris). */
 export function useMarks(code: string): [Set<number>, (n: number) => void] {
@@ -146,29 +149,47 @@ export function Game({
   const preparing = msg.preparing ?? null;
   const iAmReady = preparing?.ready.includes(view.me) ?? false;
 
+  // Pendant une roulette, les réponses attendent la fin de l'animation : elles trahiraient qui a gagné.
+  const [rouletteDone, setRouletteDone] = useState<RoundResolution | null>(null);
+  // Même objet tant que c'est la même manche : une vue renvoyée pendant la révélation ne relance pas la roulette.
+  const resolutionRef = useRef<RoundResolution | null>(null);
+  const incoming = msg.resolution ?? null;
+  if (incoming?.round !== resolutionRef.current?.round || (incoming === null) !== (resolutionRef.current === null)) resolutionRef.current = incoming;
+  const resolution = resolutionRef.current;
+  const held = revealing && resolution !== null && resolution.claims.some((c) => c.rivals.length > 1) && rouletteDone !== resolution;
+
   // Réponse de Situer : pas de fenêtre, le signal vient se ranger dans ma file jusqu'à la manche suivante.
   const [placed, setPlaced] = useState<{ signal: number; below: number; round: number } | null>(null);
   const onDismissRef = useRef(onDismissAnswer);
   onDismissRef.current = onDismissAnswer;
   useEffect(() => {
-    if (lastAnswer?.kind !== "situer") return;
+    if (lastAnswer?.kind !== "situer" || held) return;
     setPlaced({ signal: lastAnswer.signal, below: lastAnswer.below, round: view.round });
     onDismissRef.current();
-  }, [lastAnswer]);
+  }, [lastAnswer, held]);
   useEffect(() => {
     if (placed && (view.round !== placed.round || view.status !== "playing")) setPlaced(null);
   }, [view.round, view.status, placed]);
 
-  // Sur ordinateur, chaque signal situé reste à sa place entre mes balises jusqu'à la fin de la partie.
-  const desktop = useMedia("(min-width: 1024px)");
+  // Réponse de Comparer : pas de fenêtre, une coche verte ou une croix rouge sur la balise comparée,
+  // gardée jusqu'à la fin de la manche suivante.
+  const [compared, setCompared] = useState<{ signal: number; beacon: number; same: boolean; round: number } | null>(null);
+  useEffect(() => {
+    if (lastAnswer?.kind !== "comparer" || held) return;
+    setCompared({ signal: lastAnswer.signal, beacon: lastAnswer.beacon, same: lastAnswer.samePhase, round: view.round });
+    onDismissRef.current();
+  }, [lastAnswer, held]);
+  useEffect(() => {
+    if (compared && (view.round > compared.round + 1 || view.status !== "playing")) setCompared(null);
+  }, [view.round, view.status, compared]);
+
+  // Chaque signal situé reste à sa place entre mes balises jusqu'à la fin de la partie (mobile compris).
   // La réponse de la manche arrive avant la vue qui la contient : on l'ajoute tant qu'elle est affichée.
   const situated = useMemo(
     () => situatedByGap(placed ? [...view.myAnswers, { kind: "situer", ...placed }] : view.myAnswers, view.myBeacons.length),
     [view.myAnswers, view.myBeacons.length, placed],
   );
-  // En difficile, la trace reste aussi sur mobile : c'est tout ce qu'il reste pour raisonner.
-  const keepTrail = desktop || !hintsOn;
-  const hasSituated = keepTrail && situated.some((g) => g.length > 0);
+  const hasSituated = situated.some((g) => g.length > 0);
 
   // Le signal glisse depuis le radar jusqu'à sa place.
   const placedRef = useRef<HTMLDivElement>(null);
@@ -203,7 +224,7 @@ export function Game({
   const myAction = view.myAction;
   useEffect(() => {
     if (!myAction) return;
-    setSignal(myAction.kind === "echo" ? null : myAction.signal);
+    setSignal(myAction.signal);
     setBeacon(myAction.kind === "situer" ? null : myAction.beacon);
   }, [myAction?.kind, myAction && "signal" in myAction ? myAction.signal : null, myAction && "beacon" in myAction ? myAction.beacon : null]);
   useEffect(() => {
@@ -220,9 +241,13 @@ export function Game({
   // Compté depuis la réception, sur l'horloge locale : insensible au décalage d'horloge avec le serveur.
   const remaining = paused ? msg.pausedMs! : msg.remainingMs !== null ? Math.max(0, msg.remainingMs - (now - msg.receivedAt)) : 0;
   const total = (preparing ? (lobby.prepSeconds ?? 0) : view.status === "final" ? lobby.finalSeconds : lobby.roundSeconds) * 1000;
-  const pct = unlimited ? 100 : Math.min(100, (remaining / total) * 100);
+  // Phase de confirmation : tout le monde a choisi ; un nouveau choix part tout de suite et la relance.
+  const confirmLeft = msg.confirmingMs !== null && msg.confirmingMs !== undefined && !revealing ? Math.max(0, msg.confirmingMs - (now - msg.receivedAt)) : null;
+  const confirming = confirmLeft !== null && view.canAct && myAction !== null;
+  const pct = confirmLeft !== null ? Math.min(100, (confirmLeft / CONFIRM_MS) * 100) : unlimited ? 100 : Math.min(100, (remaining / total) * 100);
   const secs = Math.ceil(remaining / 1000);
-  const timer = unlimited ? t("game.noLimit") : `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+  const timer =
+    confirmLeft !== null ? t("game.confirming", { n: Math.ceil(confirmLeft / 1000) }) : unlimited ? t("game.noLimit") : `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
   const others = view.players.filter((p) => p.id !== view.me);
   const actedCount = view.players.filter((p) => p.hasActed).length;
   const activeCount = view.players.filter((p) => !p.eliminated && p.decodedAtRound === null && !p.jammed).length;
@@ -234,10 +259,8 @@ export function Game({
   const send = (a: Action) => onAction(a);
   const isMine = (kind: Action["kind"]) => myAction?.kind === kind;
 
-  // Ce qui s'affiche dans l'intervalle `below` de ma file : sur mobile, seulement le signal de la manche ;
-  // sur ordinateur, tous ceux que j'ai situés, le dernier en surbrillance.
+  // Ce qui s'affiche dans l'intervalle `below` de ma file : tous les signaux que j'ai situés, le dernier en surbrillance.
   const gap = (below: number) => {
-    if (!keepTrail) return placed?.below === below ? <PlacedSignal ref={placedRef} signal={view.signals[placed.signal]!} /> : null;
     const list = situated[below] ?? [];
     if (list.length === 0) return null;
     return (
@@ -260,15 +283,17 @@ export function Game({
   let status: string;
   if (preparing) status = iAmReady ? t("game.readyWait", { n: readyHumans, total: humans }) : t("game.prepHint");
   else if (placed) status = answerText(t, { kind: "situer", ...placed });
+  else if (compared && compared.round === view.round) status = answerText(t, { kind: "comparer", signal: compared.signal, beacon: compared.beacon, samePhase: compared.same });
   else if (revealing) status = t("game.revealing");
   else if (me.decodedAtRound !== null) status = t("game.decoded");
   else if (me.eliminated) status = t("game.eliminated");
   else if (view.status === "final") status = view.canAnnounce ? t("game.finalHint") : t("game.finalDone");
   else if (me.jammed) status = t("game.jammed");
+  else if (confirming) status = t("game.confirmHint");
   else if (acted && myAction) status = t("game.sent", { action: t(`game.${myAction.kind}`), n: actedCount, total: activeCount });
   else if (signal === null && beacon === null) status = t("game.pickSignal");
   else if (beacon === null) status = t("game.pickAction");
-  else if (signal === null) status = t("game.pickEcho");
+  else if (signal === null) status = t("game.pickSignalCompare");
   else status = t("game.pickCompare");
 
   return (
@@ -325,16 +350,20 @@ export function Game({
             view={view}
             names={names}
             selected={signal}
-            onPick={canPick ? (n) => setSignal(signal === n ? null : n) : undefined}
-            resolution={msg.resolution ?? null}
+            onPick={
+              !canPick
+                ? undefined
+                : confirming
+                  ? (n) => n !== myAction.signal && send({ ...myAction, signal: n })
+                  : (n) => setSignal(signal === n ? null : n)
+            }
+            resolution={resolution}
+            onRouletteDone={setRouletteDone}
           />
 
           <section className="my-code">
-            <div className="row-between">
-              <h2 className="h3">{t("game.myCode")}</h2>
-              <span className="muted small">{t("game.echoHint", { n: me.echoLeft })}</span>
-            </div>
-            <div className={`my-tiles${placed ? " has-placed" : ""}${hasSituated ? " has-situated" : ""}`}>
+            <h2 className="h3">{t("game.myCode")}</h2>
+            <div className={`my-tiles${hasSituated ? " has-situated" : ""}`}>
               {view.myBeacons.map((b) => (
                 <Fragment key={b.position}>
                   {gap(b.position)}
@@ -344,8 +373,15 @@ export function Game({
                     n={b.n}
                     hint={hintsOn ? myHints[b.position] : undefined}
                     marks={hintsOn ? undefined : <BeaconMarks answers={view.myAnswers} position={b.position} signals={view.signals} />}
+                    verdict={compared?.beacon === b.position ? { signal: view.signals[compared.signal]!, same: compared.same } : null}
                     selected={beacon === b.position}
-                    onClick={canPick ? () => setBeacon(beacon === b.position ? null : b.position) : undefined}
+                    onClick={
+                      !canPick
+                        ? undefined
+                        : confirming && myAction.kind !== "situer"
+                          ? () => b.position !== myAction.beacon && send({ ...myAction, beacon: b.position })
+                          : () => setBeacon(beacon === b.position ? null : b.position)
+                    }
                   />
                 </Fragment>
               ))}
@@ -377,11 +413,6 @@ export function Game({
                   <Icon d={ICONS.comparer} size={18} />
                   <span className="action-name">{t("game.comparer")}</span>
                   <span className="action-hint">{t("game.comparerHint")}</span>
-                </button>
-                <button type="button" className={`action-btn${isMine("echo") ? " is-chosen" : ""}`} disabled={!canPick || beacon === null || me.echoLeft <= 0} onClick={() => send({ kind: "echo", beacon: beacon! })}>
-                  <Icon d={ICONS.echo} size={18} />
-                  <span className="action-name">{t("game.echo")}</span>
-                  <span className="action-hint">{t("game.echoHint", { n: me.echoLeft })}</span>
                 </button>
               </div>
             )}
@@ -441,31 +472,6 @@ export function Game({
       )}
       {panel === "sound" && <SoundDialog onClose={() => setPanel("none")} />}
       {tour && panel === "none" && <Coach step={tourStep} onStep={setTourStep} onDone={() => setTour(false)} />}
-      {lastAnswer && lastAnswer.kind !== "situer" && panel === "none" && !tour && <AnswerSheet answer={lastAnswer} view={view} onClose={onDismissAnswer} />}
     </main>
-  );
-}
-
-function PlacedSignal({ signal, ref }: { signal: Signal; ref: Ref<HTMLDivElement> }) {
-  return (
-    <div className="placed-signal" ref={ref}>
-      <Tile signal={signal} size="m" selected />
-    </div>
-  );
-}
-
-function AnswerSheet({ answer, view, onClose }: { answer: Answer; view: PlayerView; onClose: () => void }) {
-  const { t } = useI18n();
-  return (
-    <Dialog kicker={t(`answer.title.${answer.kind}`)} title={answerText(t, answer)} onClose={onClose}>
-      {answer.kind !== "echo" && (
-        <div className="answer-signal">
-          <Tile signal={view.signals[answer.signal]!} size="l" selected />
-        </div>
-      )}
-      <button type="button" className="btn btn-primary" onClick={onClose}>
-        {t("answer.close")}
-      </button>
-    </Dialog>
   );
 }

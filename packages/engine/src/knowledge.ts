@@ -34,9 +34,6 @@ export function isConsistent(code: Code, answers: readonly Answer[], signals: re
       case "comparer":
         if ((signals[code[a.beacon]!]!.phase === signals[a.signal]!.phase) !== a.samePhase) return false;
         break;
-      case "echo":
-        if ((code[a.beacon]! % 2 === 0) !== a.even) return false;
-        break;
     }
   }
   return true;
