@@ -27,7 +27,7 @@ Le paquet grossit avec la table : chaque manche, chaque joueur peut retirer un s
 
    Chaque action **réserve** le signal : tout le monde voit qui veut quel signal. On peut changer d'avis jusqu'à la clôture.
    (L'action Écho, qui donnait la parité d'une balise, a été retirée : trop forte.)
-3. Clôture : la manche se termine à la fin du chrono, ou après une **phase de confirmation** de 3 secondes quand tout le monde a choisi (sans limite de temps : uniquement ainsi). Pendant la confirmation, toucher un autre signal change directement son choix et relance les 3 secondes.
+3. Clôture : la manche se termine à la fin du chrono, ou après une **phase de confirmation** de 3 secondes quand tout le monde a choisi (sans limite de temps : uniquement ainsi). Pendant la confirmation, toucher un autre signal change directement son choix, sans relancer les 3 secondes.
    - Si plusieurs joueurs ont réservé le même signal, une **roulette** désigne celui qui le prend. Les autres reçoivent au hasard un signal du radar que personne n'a réservé (sinon de la pioche), et leur action s'applique à ce signal ; l'app leur montre ce signal quelques secondes.
    - Les signaux pris partent aux **archives** (visibles). Ceux que personne n'a pris restent sur le radar.
    - Le radar est complété jusqu'à x + 1 avec des signaux tirés au hasard dans la pioche ; ils brillent quelques secondes à leur arrivée.

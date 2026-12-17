@@ -433,17 +433,20 @@ export class GameRoom extends Room {
 
   /**
    * Après une action : si plus personne n'est attendu, la manche se clôt après un court délai
-   * sans changement (chacun peut encore réagir aux réservations des autres), sans attendre le chrono.
+   * (chacun peut encore réagir aux réservations des autres ; un changement ne relance pas le délai), sans attendre le chrono.
    */
   private afterChange(): void {
     const game = this.game;
     if (!game) return;
     if (game.status === "ended") return this.finish();
+    const allChosen = game.status === "playing" && waitingFor(game).length === 0;
+    // Phase de confirmation : tout le monde a choisi, chacun peut encore changer d'avis
+    // pendant ce délai, mais un changement ne relance pas le décompte.
+    if (allChosen && this.settleTimer) return this.sendViews();
     this.settleTimer?.clear();
     this.settleTimer = null;
     this.settleDeadline = null;
-    if (game.status === "playing" && waitingFor(game).length === 0) {
-      // Phase de confirmation : tout le monde a choisi, chacun peut encore changer ; un changement la relance.
+    if (allChosen) {
       const settle = GameRoom.timing.settleMs;
       if (settle <= 0) return this.closePhase();
       this.settleDeadline = Date.now() + settle;
