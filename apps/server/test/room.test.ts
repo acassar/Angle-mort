@@ -94,29 +94,28 @@ describe("salon", () => {
 
   it("applique les réglages de l'hôte, ignore les valeurs non proposées et les transmet au moteur", async () => {
     const host = await hostRoom();
-    expect(host.lobby.settings).toMatchObject({ difficulty: "facile", echoes: 2, maxMisses: 2, maxRounds: 20 });
-    host.room.send("settings", { roundSeconds: 45, difficulty: "difficile", prepSeconds: 7, echoes: 3, maxMisses: 1, maxRounds: 99 });
+    expect(host.lobby.settings).toMatchObject({ difficulty: "facile", maxMisses: 2, maxRounds: 20 });
+    host.room.send("settings", { roundSeconds: 45, difficulty: "difficile", prepSeconds: 7, maxMisses: 1, maxRounds: 99 });
     const l = await host.rec.next<LobbyMessage>("lobby", (m) => m.settings.roundSeconds === 45);
-    expect(l.settings).toEqual({ roundSeconds: 45, difficulty: "difficile", prepSeconds: 0, echoes: 3, maxMisses: 1, maxRounds: 20, layout: "reguliere" });
+    expect(l.settings).toEqual({ roundSeconds: 45, difficulty: "difficile", prepSeconds: 0, maxMisses: 1, maxRounds: 20, layout: "reguliere" });
     host.rec.clear();
     host.room.send("settings", { difficulty: "impossible" });
-    host.room.send("settings", { echoes: 2 });
-    expect((await host.rec.next<LobbyMessage>("lobby", (m) => m.settings.echoes === 2)).settings.difficulty).toBe("difficile");
-    host.room.send("settings", { echoes: 3 });
-    await host.rec.next<LobbyMessage>("lobby", (m) => m.settings.echoes === 3);
+    host.room.send("settings", { maxRounds: 15 });
+    expect((await host.rec.next<LobbyMessage>("lobby", (m) => m.settings.maxRounds === 15)).settings.difficulty).toBe("difficile");
+    host.room.send("settings", { maxRounds: 20 });
+    await host.rec.next<LobbyMessage>("lobby", (m) => m.settings.maxRounds === 20);
     expect(l.roundSeconds).toBe(45);
     expect(l.finalSeconds).toBe(45);
 
     const guest = await joinRoom(host.lobby.code, "Léa");
-    guest.room.send("settings", { echoes: 0 });
+    guest.room.send("settings", { maxMisses: 3 });
     expect(await guest.rec.next("error")).toEqual({ code: "not_allowed" });
 
     host.room.send("start", {});
     const view = await host.rec.next<ViewMessage>("view");
-    expect(view.view.config).toMatchObject({ echoPerGame: 3, maxMisses: 1, maxRounds: 20 });
-    expect(view.view.players.every((p) => p.echoLeft === 3)).toBe(true);
+    expect(view.view.config).toMatchObject({ maxMisses: 1, maxRounds: 20 });
     expect(view.remainingMs).toBeGreaterThan(40_000);
-    host.room.send("settings", { echoes: 0 });
+    host.room.send("settings", { maxMisses: 3 });
     expect(await host.rec.next("error")).toEqual({ code: "not_allowed" });
   });
 
@@ -191,11 +190,11 @@ describe("partie", () => {
     const v = await host.rec.next<ViewMessage>("view");
     const signal = v.view.radar[0]!;
     host.room.send("action", { kind: "situer", signal });
-    guest.room.send("action", { kind: "echo", beacon: 0 });
+    guest.room.send("action", { kind: "comparer", signal: v.view.radar[1]!, beacon: 0 });
     const a1 = await host.rec.next("answer");
     const a2 = await guest.rec.next("answer");
     expect(a1).toMatchObject({ kind: "situer", signal });
-    expect(a2).toMatchObject({ kind: "echo", beacon: 0 });
+    expect(a2).toMatchObject({ kind: "comparer", signal: v.view.radar[1]!, beacon: 0 });
     await host.rec.next<ViewMessage>("view", (m) => m.view.round === 2);
   });
 
@@ -270,7 +269,7 @@ describe("partie", () => {
     host.room.send("action", { kind: "situer", signal: v.view.radar[0]! });
     await new Promise((r) => setTimeout(r, 2_300));
     expect(host.rec.last<ViewMessage>("view")!.view.round).toBe(1);
-    guest.room.send("action", { kind: "echo", beacon: 0 });
+    guest.room.send("action", { kind: "situer", signal: v.view.radar[1]! });
     await host.rec.next<ViewMessage>("view", (m) => m.view.round === 2);
   });
 
@@ -412,7 +411,8 @@ describe("partie", () => {
     const lobby = await host.rec.next<LobbyMessage>("lobby", (l) => l.players.some((p) => p.id === id && p.connected));
     expect(lobby.players.find((p) => p.id === id)!.isBot).toBe(false);
     // Le bot remplaçant joue : la manche se clôt sans attendre le chrono de 2 s.
-    host.room.send("action", { kind: "echo", beacon: 1 });
+    const v = host.rec.last<ViewMessage>("view")!;
+    host.room.send("action", { kind: "situer", signal: v.view.radar[0]! });
     await host.rec.next<ViewMessage>("view", (m) => m.view.round === 2, 1_500);
   });
 

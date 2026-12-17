@@ -54,7 +54,6 @@ export function createGame(playerIds: readonly PlayerId[], seed: number, config?
     return {
       id,
       code: code as unknown as [number, number, number, number],
-      echoLeft: cfg.echoPerGame,
       misses: 0,
       jammedThrough: 0,
       eliminated: false,
@@ -137,13 +136,12 @@ export function submitAction(state: GameState, id: PlayerId, action: Action): vo
   if (state.status !== "playing") throw new GameError("not_playing", "La partie n'est pas en cours");
   if (!canAct(state, id)) throw new GameError("cannot_act", "Ce joueur ne peut pas agir cette manche");
   if (!isAction(action)) throw new GameError("invalid_action", "Action inconnue ou mal formée");
-  if (action.kind !== "echo" && !state.radar.includes(action.signal)) {
+  if (!state.radar.includes(action.signal)) {
     throw new GameError("signal_not_on_radar", `Le signal ${action.signal} n'est pas sur le radar`);
   }
   if (action.kind !== "situer" && !(Number.isInteger(action.beacon) && action.beacon >= 0 && action.beacon < 4)) {
     throw new GameError("invalid_beacon", "Balise invalide (0 à 3)");
   }
-  if (action.kind === "echo" && p.echoLeft <= 0) throw new GameError("no_echo_left", "Plus d'Écho disponible");
   // On peut changer d'avis jusqu'à la clôture : la nouvelle action remplace l'ancienne.
   p.pendingAction = action;
 }
@@ -157,8 +155,6 @@ function isAction(a: unknown): a is Action {
       return int(o.signal);
     case "comparer":
       return int(o.signal) && int(o.beacon);
-    case "echo":
-      return int(o.beacon);
     default:
       return false;
   }
@@ -173,8 +169,6 @@ export function answerFor(state: GameState, p: PlayerState, action: Action): Ans
       const samePhase = beaconPhase === state.signals[action.signal]!.phase;
       return { kind: "comparer", signal: action.signal, beacon: action.beacon, samePhase };
     }
-    case "echo":
-      return { kind: "echo", beacon: action.beacon, even: p.code[action.beacon]! % 2 === 0 };
   }
 }
 
@@ -194,7 +188,7 @@ export function endRound(state: GameState): Map<PlayerId, Answer> {
   const bySignal = new Map<number, PlayerState[]>();
   for (const p of state.players) {
     const a = p.pendingAction;
-    if (a && a.kind !== "echo") bySignal.set(a.signal, [...(bySignal.get(a.signal) ?? []), p]);
+    if (a) bySignal.set(a.signal, [...(bySignal.get(a.signal) ?? []), p]);
   }
   const got = new Map<PlayerId, number | null>();
   const losers: PlayerState[] = [];
@@ -214,17 +208,14 @@ export function endRound(state: GameState): Map<PlayerId, Answer> {
 
   const claims: Claim[] = [];
   for (const p of state.players) {
-    let action = p.pendingAction;
-    if (!action) continue;
-    if (action.kind !== "echo") {
-      const n = got.get(p.id) ?? null;
-      const rivals = bySignal.get(action.signal)!;
-      claims.push({ id: p.id, wanted: action.signal, got: n, rivals: rivals.length > 1 ? rivals.map((r) => r.id) : [] });
-      action = n === null ? null : { ...action, signal: n };
-    }
+    const wanted = p.pendingAction;
+    if (!wanted) continue;
+    const n = got.get(p.id) ?? null;
+    const rivals = bySignal.get(wanted.signal)!;
+    claims.push({ id: p.id, wanted: wanted.signal, got: n, rivals: rivals.length > 1 ? rivals.map((r) => r.id) : [] });
+    const action = n === null ? null : { ...wanted, signal: n };
     if (action) {
       const answer = answerFor(state, p, action);
-      if (action.kind === "echo") p.echoLeft--;
       p.answers.push(answer);
       answers.set(p.id, answer);
     }

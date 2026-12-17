@@ -46,13 +46,15 @@ interface HiddenProps {
   position: number;
   n?: number | null;
   hint?: BeaconHint | undefined;
-  /** Affiché sous la balise à la place des indices (mode difficile : mes réponses Écho et Comparer). */
+  /** Affiché sous la balise à la place des indices (mode difficile : mes réponses Comparer). */
   marks?: ReactNode;
+  /** Dernière comparaison avec cette balise : coche verte (même phase) ou croix rouge, avec le signal comparé. */
+  verdict?: { signal: Signal; same: boolean } | null;
   selected?: boolean;
   onClick?: (() => void) | undefined;
 }
 
-export function HiddenTile({ freq, position, n, hint, marks, selected, onClick }: HiddenProps) {
+export function HiddenTile({ freq, position, n, hint, marks, verdict, selected, onClick }: HiddenProps) {
   const { t } = useI18n();
   const label = `${t(`ord.${position + 1}` as "ord.1")} · ${t(`freq.${freq}`)}${n ? ` · ${n}` : ""}`;
   const content = (
@@ -74,43 +76,44 @@ export function HiddenTile({ freq, position, n, hint, marks, selected, onClick }
           {content}
         </div>
       )}
+      {verdict && (
+        <span className={`verdict${verdict.same ? " is-same" : " is-diff"}`} role="img" aria-label={t(verdict.same ? "game.verdictSame" : "game.verdictDiff", { n: verdict.signal.n })}>
+          <span className="verdict-mark" aria-hidden="true">
+            {verdict.same ? "✓" : "✕"}
+          </span>
+          <span className="verdict-signal" aria-hidden="true">
+            <span className="mark-band" style={{ background: FREQ_COLOR[verdict.signal.freq] }} />
+            {verdict.signal.n}
+            <PhaseIcon phase={verdict.signal.phase} size={8} />
+          </span>
+        </span>
+      )}
       {hint !== undefined && <CodeHint hint={hint} />}
       {marks}
     </div>
   );
 }
 
-/**
- * Mes réponses Écho et Comparer sur une balise, gardées sous elle toute la partie :
- * « P » ou « I » pour la parité, et chaque signal comparé avec « = » (même phase) ou « ≠ ».
- */
+/** Mes réponses Comparer sur une balise, gardées sous elle toute la partie : chaque signal comparé avec « = » (même phase) ou « ≠ ». */
 export function BeaconMarks({ answers, position, signals }: { answers: readonly Answer[]; position: number; signals: readonly Signal[] }) {
   const { t } = useI18n();
   const seen = new Set<string>();
   const items: ReactNode[] = [];
   for (const a of answers) {
     if (a.kind === "situer" || a.beacon !== position) continue;
-    const key = a.kind === "echo" ? "echo" : `c${a.signal}`;
+    const key = `c${a.signal}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const label = answerText(t, a);
-    if (a.kind === "echo") {
-      items.push(
-        <span key={key} className="mark mark-echo" title={label} aria-label={label}>
-          {t(a.even ? "hint.evenShort" : "hint.oddShort")}
-        </span>,
-      );
-    } else {
-      const sig = signals[a.signal]!;
-      items.push(
-        <span key={key} className={`mark mark-cmp${a.samePhase ? " is-same" : ""}`} title={label} aria-label={label}>
-          <span className="mark-band" style={{ background: FREQ_COLOR[sig.freq] }} />
-          <span className="mark-op">{a.samePhase ? "=" : "≠"}</span>
-          <span className="mark-n">{sig.n}</span>
-          <PhaseIcon phase={sig.phase} size={8} />
-        </span>,
-      );
-    }
+    const sig = signals[a.signal]!;
+    items.push(
+      <span key={key} className={`mark mark-cmp${a.samePhase ? " is-same" : ""}`} title={label} aria-label={label}>
+        <span className="mark-band" style={{ background: FREQ_COLOR[sig.freq] }} />
+        <span className="mark-op">{a.samePhase ? "=" : "≠"}</span>
+        <span className="mark-n">{sig.n}</span>
+        <PhaseIcon phase={sig.phase} size={8} />
+      </span>,
+    );
   }
   return (
     <span className="beacon-marks">

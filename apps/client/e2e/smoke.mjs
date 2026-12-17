@@ -66,12 +66,13 @@ try {
   await guest.screenshot({ path: `${SHOTS}2b-avatar.png` });
   await guest.getByRole("button", { name: "Fertig" }).click();
   await host.screenshot({ path: `${SHOTS}2-salon.png` });
-  // Réglages à la demande (Lancer démarre directement) : difficulté normale (sans aide automatique) et 3 Échos.
+  // Réglages à la demande (Lancer démarre directement) : difficulté normale (sans aide automatique) et 1 erreur avant élimination.
   await host.getByRole("button", { name: "Modifier" }).click();
   const sheet = host.locator(".sheet[open]");
   await sheet.getByRole("radiogroup", { name: "Difficulté" }).getByRole("radio", { name: "Normal" }).click();
-  await sheet.getByRole("radiogroup", { name: "Échos par joueur" }).getByRole("radio", { name: "3", exact: true }).click();
-  await guest.getByText(/^Normal · 8 s · Vorbereitung 30 s · 3 Echos/).waitFor();
+  if (await sheet.getByText("Échos par joueur").count()) throw new Error("réglage Écho encore présent");
+  await sheet.getByRole("radiogroup", { name: "Erreurs avant élimination" }).getByRole("radio", { name: "3", exact: true }).click();
+  await guest.getByText(/^Normal · 8 s · Vorbereitung 30 s · 3 Fehler/).waitFor();
   await host.screenshot({ path: `${SHOTS}2c-reglages.png`, fullPage: true });
   await sheet.getByRole("button", { name: "Valider" }).click();
   await host.getByRole("button", { name: "Lancer la partie" }).click();
@@ -100,21 +101,26 @@ try {
   await guest.locator(".radar-tiles .tile").first().waitFor();
   await guest.screenshot({ path: `${SHOTS}4-partie-ordinateur.png` });
 
-  // L'hôte situe un signal (visible de tous sous le signal), l'invité fait un Écho.
+  // L'hôte situe un signal (visible de tous sous le signal), l'invité compare un autre signal avec sa 2e balise.
   await host.locator(".radar-tiles .tile").first().click();
   await host.getByRole("button", { name: /Situer/ }).click();
   await guest.locator(".radar-slot").first().locator(".claimer").first().waitFor();
   await host.screenshot({ path: `${SHOTS}4b-reserve.png` });
+  if (await host.getByRole("button", { name: /Écho/ }).count()) throw new Error("action Écho encore présente");
   await guest.locator(".my-tiles .hidden-tile").nth(1).click();
-  await guest.getByRole("button", { name: /Echo/ }).click();
+  await guest.locator(".radar-tiles button.tile").nth(1).click();
+  await guest.getByRole("button", { name: /Vergleichen/ }).click();
   // Situer : pas de fenêtre, le signal se range dans la file pendant la pause de fin de manche.
-  await host.locator(".my-tiles .placed-signal").waitFor({ timeout: 15000 });
+  await host.locator(".my-tiles .situated-gap .tile.is-selected").waitFor({ timeout: 15000 });
   await host.waitForTimeout(800);
   await host.screenshot({ path: `${SHOTS}5-reponse.png` });
-  await guest.locator(".sheet[open]").waitFor();
-  await guest.screenshot({ path: `${SHOTS}5b-reponse-echo.png` });
-  await guest.getByRole("button", { name: "Schließen" }).click();
-  await host.locator(".my-tiles .placed-signal").waitFor({ state: "detached", timeout: 12000 });
+  // Comparer : pas de fenêtre, une coche ou une croix sur la balise comparée.
+  await guest.locator(".my-tiles .verdict").waitFor({ timeout: 15000 });
+  if (await guest.locator(".sheet[open]").count()) throw new Error("fenêtre de réponse ouverte pour Comparer");
+  await guest.screenshot({ path: `${SHOTS}5b-reponse-comparer.png` });
+  await host.locator(".my-tiles .situated-gap .tile.is-selected").waitFor({ state: "detached", timeout: 12000 });
+  // Mobile aussi : le signal situé reste entre les balises après la fin de la manche.
+  if ((await host.locator(".my-tiles .situated-gap .tile").count()) !== 1) throw new Error("signal situé disparu sur mobile");
 
   // Sur ordinateur, le signal situé reste entre les balises après la fin de la manche.
   // L'hôte veut le même signal : roulette à la clôture.
@@ -125,7 +131,7 @@ try {
   await host.locator(".radar-slot.is-contested").first().waitFor();
   await host.getByText("Roulette…").waitFor({ timeout: 15000 });
   // Pendant la roulette, aucune réponse ne trahit le gagnant.
-  if ((await host.locator(".my-tiles .placed-signal").count()) !== 0) throw new Error("réponse affichée avant la fin de la roulette");
+  if ((await host.locator(".my-tiles .situated-gap .tile.is-selected").count()) !== 0) throw new Error("réponse affichée avant la fin de la roulette");
   await host.waitForTimeout(400);
   await host.screenshot({ path: `${SHOTS}5r-roulette.png` });
   await host.getByText(/prends? le \d+/).waitFor({ timeout: 6000 });
@@ -186,17 +192,16 @@ try {
   await guest.locator(".radar-tiles button.tile").first().click();
   await guest.getByRole("button", { name: /Vergleichen/ }).click();
   await host.locator(".my-tiles .situated-gap .tile.is-selected").waitFor({ timeout: 15000 });
-  await guest.locator(".sheet[open]").waitFor({ timeout: 15000 });
-  await guest.getByRole("button", { name: "Schließen" }).click();
+  await guest.locator(".my-tiles .verdict").waitFor({ timeout: 15000 });
   await host.locator(".my-tiles .situated-gap .tile.is-selected").waitFor({ state: "detached", timeout: 12000 });
   if ((await host.locator(".my-tiles .situated-gap .tile").count()) !== 1) throw new Error("signal situé disparu sur mobile en difficile");
   await guest.locator(".my-tiles .beacon-marks .mark-cmp").waitFor({ timeout: 6000 });
-  // Un Écho de l'hôte reste sous la balise.
+  // Une comparaison de l'hôte reste sous la balise.
   await host.locator(".my-tiles .hidden-tile").nth(0).click();
-  await host.getByRole("button", { name: /Écho/ }).click();
-  await host.locator(".sheet[open]").waitFor({ timeout: 15000 });
-  await host.getByRole("button", { name: "Fermer" }).click();
-  await host.locator(".my-tiles .beacon-marks .mark-echo").waitFor({ timeout: 15000 });
+  await host.locator(".radar-tiles button.tile").first().click();
+  await host.getByRole("button", { name: /Comparer/ }).click();
+  await host.locator(".my-tiles .verdict").waitFor({ timeout: 20000 });
+  await host.locator(".my-tiles .beacon-marks .mark-cmp").waitFor({ timeout: 20000 });
   await host.screenshot({ path: `${SHOTS}10-difficile-mobile.png` });
   await guest.screenshot({ path: `${SHOTS}11-difficile-ordinateur.png` });
   console.log("Parcours complet : OK");

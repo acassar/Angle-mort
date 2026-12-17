@@ -153,22 +153,27 @@ button.hidden-tile { cursor: pointer; }
 .resolution { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; min-height: 36px; }
 .archives { display: flex; gap: 5px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
 .my-code { margin: 12px 12px 0; display: flex; flex-direction: column; gap: 6px; }
-.my-tiles { display: flex; justify-content: space-between; gap: 8px; }
-.my-tiles.has-placed { gap: 4px; }
-.my-tiles.has-placed .hidden-tile { width: 58px; }
+.my-tiles { display: flex; justify-content: space-between; gap: 8px; padding-top: 12px; }
 .hidden-tile { transition: width 0.3s ease; }
-.placed-signal { display: flex; align-self: flex-start; padding-top: 6px; }
 /* Mode difficile sur mobile : les signaux situés restent entre mes balises, en petit */
 .my-tiles.has-situated { gap: 3px; justify-content: center; }
-.my-tiles.has-situated .hidden-tile { width: 54px; }
-.situated-gap { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); gap: 3px; align-self: flex-start; padding-top: 4px; }
+.my-tiles.has-situated .hidden-tile { width: 50px; }
+/* Mobile : les signaux situés s'empilent en colonne dans leur intervalle, toute la partie. */
+.situated-gap { display: flex; flex-direction: column; gap: 3px; align-self: flex-start; padding-top: 2px; }
 .situated-gap .tile-s { width: 26px; height: 32px; padding: 5px 0 3px; }
 .situated-gap .tile-s .tile-n { font-size: 12px; }
 .situated-signal .tile:not(.is-selected) { opacity: 0.85; }
 /* Mode difficile : mes réponses Écho et Comparer restent sous la balise */
 .beacon-marks { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; max-width: 92px; min-height: 18px; }
 .mark { position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 2px; padding: 3px 4px 2px; border-radius: 5px; background: var(--tile); border: 1px solid var(--line); font-size: 10px; font-weight: 700; line-height: 1; color: var(--text); }
-.mark-echo { color: var(--warn); }
+.hidden-wrap { position: relative; }
+.verdict { position: absolute; top: -13px; left: 50%; transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: 3px; white-space: nowrap; animation: verdict-pop 0.35s cubic-bezier(.2,.8,.2,1.4); pointer-events: none; }
+.verdict-mark { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; font-size: 16px; font-weight: 800; line-height: 1; color: #06140f; box-shadow: 0 0 0 2px var(--bg); }
+.verdict.is-same .verdict-mark { background: #4ade80; }
+.verdict.is-diff .verdict-mark { background: #f87171; color: #2a0606; }
+.verdict-signal { position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 2px; padding: 3px 4px 2px; border-radius: 5px; background: var(--tile); border: 1px solid var(--line); font-size: 10px; font-weight: 700; line-height: 1; color: var(--text); }
+@keyframes verdict-pop { from { transform: translateX(-50%) scale(0.3); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .verdict { animation: none; } }
 .mark-band { position: absolute; inset: 0 0 auto 0; height: 2px; }
 .mark-op { color: var(--muted); }
 .mark-cmp.is-same .mark-op { color: var(--accent); }
@@ -265,12 +270,10 @@ button.hidden-tile { cursor: pointer; }
   .my-code { margin: 24px 0 0; align-items: center; }
   .my-tiles { gap: 24px; }
   .hidden-tile { width: 88px; height: 100px; }
-  .my-tiles.has-placed { gap: 24px; }
-  .my-tiles.has-placed .hidden-tile { width: 88px; }
   /* Signaux situés : ils restent entre mes balises toute la partie */
   .my-tiles.has-situated { gap: 14px; justify-content: center; }
   .my-tiles.has-situated .hidden-tile { width: 88px; }
-  .situated-gap { gap: 6px; }
+  .situated-gap { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); gap: 6px; }
   .situated-gap .tile-s { width: 34px; height: 42px; padding: 6px 0 4px; }
   .situated-gap .tile-s .tile-n { font-size: 15px; }
   .situated-signal .tile:not(.is-selected) { opacity: 0.85; }

@@ -9,7 +9,6 @@ describe("signaux situés", () => {
       { kind: "comparer", signal: 12, beacon: 1, samePhase: true },
       { kind: "situer", signal: 5, below: 0 },
       { kind: "situer", signal: 22, below: 2 },
-      { kind: "echo", beacon: 0, even: false },
       { kind: "situer", signal: 30, below: 2 },
       { kind: "situer", signal: 47, below: 4 },
     ];

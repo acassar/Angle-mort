@@ -23,7 +23,6 @@ export function defaultConfig(players: number): GameConfig {
     radarStart: players + 1,
     radarMax: players + 1,
     layout: "reguliere",
-    echoPerGame: 2,
     jamRounds: 2,
     maxMisses: 2,
     maxRounds: 20,

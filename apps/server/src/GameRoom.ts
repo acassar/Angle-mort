@@ -269,8 +269,8 @@ export class GameRoom extends Room {
   // --- Partie -------------------------------------------------------------
 
   private startGame(): void {
-    const { echoes, maxMisses, maxRounds, layout } = this.settings;
-    const config = { ...defaultConfig(this.seats.length), echoPerGame: echoes, maxMisses, maxRounds, layout };
+    const { maxMisses, maxRounds, layout } = this.settings;
+    const config = { ...defaultConfig(this.seats.length), maxMisses, maxRounds, layout };
     this.game = createGame(
       this.seats.map((s) => s.id),
       randomInt(2 ** 31),

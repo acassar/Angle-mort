@@ -7,17 +7,17 @@ Des humains mettront plus de manches ; ce qui compte ici, c'est que la durée re
 
 | Table | Joueurs | Signaux | 1er décodage (médiane) | 1er décodage (10e – 90e centile) | Manches jouées (médiane) | Parties allant aux annonces finales |
 | --- | --- | --- | --- | --- | --- | --- |
-| régulière | 2 | 48 | 7 | 6 – 8 | 7 | 0 % |
+| régulière | 2 | 48 | 8 | 6 – 10 | 8 | 0 % |
 | régulière | 3 | 48 | 6 | 5 – 7 | 6 | 0 % |
 | régulière | 4 | 64 | 6 | 5 – 7 | 6 | 0 % |
-| régulière | 5 | 64 | 5 | 4 – 6 | 6 | 0 % |
+| régulière | 5 | 64 | 5 | 4 – 6 | 7 | 0 % |
 | régulière | 6 | 80 | 6 | 5 – 7 | 7 | 0 % |
-| régulière | 7 | 96 | 6 | 5 – 7 | 7 | 0 % |
+| régulière | 7 | 96 | 6 | 5 – 7 | 8 | 0 % |
 | régulière | 8 | 96 | 6 | 5 – 6 | 7 | 0 % |
-| aléatoire | 2 | 48 | 8 | 6 – 10 | 8 | 0 % |
-| aléatoire | 3 | 48 | 6 | 5 – 7 | 6 | 0 % |
-| aléatoire | 4 | 64 | 7 | 5 – 8 | 7 | 0 % |
-| aléatoire | 5 | 64 | 6 | 5 – 6 | 7 | 0 % |
-| aléatoire | 6 | 80 | 6 | 5 – 7 | 7 | 0 % |
+| aléatoire | 2 | 48 | 9 | 6 – 13 | 9 | 0 % |
+| aléatoire | 3 | 48 | 6 | 5 – 8 | 6 | 0 % |
+| aléatoire | 4 | 64 | 7 | 6 – 8 | 7 | 0 % |
+| aléatoire | 5 | 64 | 6 | 5 – 7 | 7 | 0 % |
+| aléatoire | 6 | 80 | 6 | 5 – 7 | 8 | 0 % |
 | aléatoire | 7 | 96 | 7 | 6 – 7 | 8 | 0 % |
 | aléatoire | 8 | 96 | 6 | 5 – 7 | 7 | 0 % |

@@ -21,7 +21,7 @@ describe("traductions", () => {
   it("couvre tous les codes d'erreur du moteur et du serveur", () => {
     const codes = [
       "unknown_player", "not_playing", "cannot_act", "signal_not_on_radar", "invalid_action",
-      "invalid_beacon", "no_echo_left", "cannot_announce", "invalid_guess", "not_allowed", "not_enough_players",
+      "invalid_beacon", "cannot_announce", "invalid_guess", "not_allowed", "not_enough_players",
       "room_full", "game_in_progress",
     ];
     for (const c of codes.filter((c) => c !== "unknown_player")) expect(Object.keys(DICTS.fr)).toContain(`error.${c}`);
@@ -31,7 +31,6 @@ describe("traductions", () => {
     const t = (lang: (typeof LANGS)[number]) => (k: keyof typeof DICTS.fr, v?: Record<string, string | number>) => translate(lang, k, v);
     expect(answerText(t("fr"), { kind: "situer", signal: 23, below: 2 })).toBe("Le 23 se place entre ta 2e et ta 3e balise.");
     expect(answerText(t("en"), { kind: "situer", signal: 23, below: 0 })).toBe("23 is lower than all your beacons.");
-    expect(answerText(t("de"), { kind: "echo", beacon: 3, even: false })).toBe("Deine 4. Bake ist ungerade.");
     expect(answerText(t("fr"), { kind: "comparer", signal: 9, beacon: 0, samePhase: true })).toBe("Ta 1re balise a la même phase que le 9.");
   });
 });

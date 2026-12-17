@@ -13,7 +13,6 @@ export function settingsSummary(t: T, s: GameSettings): string {
     round: s.roundSeconds === UNLIMITED ? t("set.unlimited").toLowerCase() : t("set.seconds", { n: s.roundSeconds }),
     layout: t(`set.layout.${s.layout}`).toLowerCase(),
     prep: s.prepSeconds > 0 ? t("set.seconds", { n: s.prepSeconds }) : t("set.none").toLowerCase(),
-    echoes: s.echoes,
     misses: s.maxMisses,
     rounds: s.maxRounds,
   });
@@ -91,7 +90,6 @@ export function SettingsDialog({
       {choice("roundSeconds", t("set.round"), (n) => (n === UNLIMITED ? t("set.unlimited") : t("set.seconds", { n })))}
       {settings.roundSeconds === UNLIMITED && <span className="muted small">{t("set.unlimitedHint")}</span>}
       {choice("prepSeconds", t("set.prep"), (n) => (n === 0 ? t("set.none") : t("set.seconds", { n })))}
-      {choice("echoes", t("set.echoes"))}
       {choice("maxMisses", t("set.misses"))}
       {choice("maxRounds", t("set.rounds"))}
       <fieldset className="set-group" disabled={!editable}>

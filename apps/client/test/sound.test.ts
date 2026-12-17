@@ -9,7 +9,7 @@ const frame = (o: { status?: Status; round?: number; acted?: string[]; revealing
     status: o.status ?? "playing",
     round: o.round ?? 1,
     winners: o.winners ?? [],
-    players: ["a", "b", "c"].map((id) => ({ id, code: null, echoLeft: 2, jammed: false, eliminated: false, decodedAtRound: null, hasActed: (o.acted ?? []).includes(id), claim: null })),
+    players: ["a", "b", "c"].map((id) => ({ id, code: null, jammed: false, eliminated: false, decodedAtRound: null, hasActed: (o.acted ?? []).includes(id), claim: null })),
   },
   revealing: o.revealing ?? false,
   preparing: o.preparing ?? false,
