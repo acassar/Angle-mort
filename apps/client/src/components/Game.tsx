@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
-import { autoStruck, beaconHints, commonKnowledge, type Action, type Guess, type PlayerView, type Signal } from "@angle-mort/engine";
+import { autoStruck, beaconHints, commonKnowledge, type Action, type Guess, type PlayerView, type RoundResolution, type Signal } from "@angle-mort/engine";
 import { allowsAutoHelp, showsHints, type LobbyMessage } from "@angle-mort/protocol";
 import type { GameMessage } from "../net";
 import { useI18n } from "../i18n";
@@ -50,6 +50,9 @@ export function useHelp(): [boolean, (v: boolean) => void] {
 }
 
 const MARKS_KEY = "angle-mort:marks:";
+
+/** Durée de la phase de confirmation annoncée par le serveur (barre du chrono). */
+const CONFIRM_MS = 3_000;
 
 /** Numéros rayés à la main dans le carnet, gardés le temps de la partie (rechargement compris). */
 export function useMarks(code: string): [Set<number>, (n: number) => void] {
@@ -146,15 +149,24 @@ export function Game({
   const preparing = msg.preparing ?? null;
   const iAmReady = preparing?.ready.includes(view.me) ?? false;
 
+  // Pendant une roulette, les réponses attendent la fin de l'animation : elles trahiraient qui a gagné.
+  const [rouletteDone, setRouletteDone] = useState<RoundResolution | null>(null);
+  // Même objet tant que c'est la même manche : une vue renvoyée pendant la révélation ne relance pas la roulette.
+  const resolutionRef = useRef<RoundResolution | null>(null);
+  const incoming = msg.resolution ?? null;
+  if (incoming?.round !== resolutionRef.current?.round || (incoming === null) !== (resolutionRef.current === null)) resolutionRef.current = incoming;
+  const resolution = resolutionRef.current;
+  const held = revealing && resolution !== null && resolution.claims.some((c) => c.rivals.length > 1) && rouletteDone !== resolution;
+
   // Réponse de Situer : pas de fenêtre, le signal vient se ranger dans ma file jusqu'à la manche suivante.
   const [placed, setPlaced] = useState<{ signal: number; below: number; round: number } | null>(null);
   const onDismissRef = useRef(onDismissAnswer);
   onDismissRef.current = onDismissAnswer;
   useEffect(() => {
-    if (lastAnswer?.kind !== "situer") return;
+    if (lastAnswer?.kind !== "situer" || held) return;
     setPlaced({ signal: lastAnswer.signal, below: lastAnswer.below, round: view.round });
     onDismissRef.current();
-  }, [lastAnswer]);
+  }, [lastAnswer, held]);
   useEffect(() => {
     if (placed && (view.round !== placed.round || view.status !== "playing")) setPlaced(null);
   }, [view.round, view.status, placed]);
@@ -220,9 +232,13 @@ export function Game({
   // Compté depuis la réception, sur l'horloge locale : insensible au décalage d'horloge avec le serveur.
   const remaining = paused ? msg.pausedMs! : msg.remainingMs !== null ? Math.max(0, msg.remainingMs - (now - msg.receivedAt)) : 0;
   const total = (preparing ? (lobby.prepSeconds ?? 0) : view.status === "final" ? lobby.finalSeconds : lobby.roundSeconds) * 1000;
-  const pct = unlimited ? 100 : Math.min(100, (remaining / total) * 100);
+  // Phase de confirmation : tout le monde a choisi ; un nouveau choix part tout de suite et la relance.
+  const confirmLeft = msg.confirmingMs !== null && msg.confirmingMs !== undefined && !revealing ? Math.max(0, msg.confirmingMs - (now - msg.receivedAt)) : null;
+  const confirming = confirmLeft !== null && view.canAct && myAction !== null;
+  const pct = confirmLeft !== null ? Math.min(100, (confirmLeft / CONFIRM_MS) * 100) : unlimited ? 100 : Math.min(100, (remaining / total) * 100);
   const secs = Math.ceil(remaining / 1000);
-  const timer = unlimited ? t("game.noLimit") : `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+  const timer =
+    confirmLeft !== null ? t("game.confirming", { n: Math.ceil(confirmLeft / 1000) }) : unlimited ? t("game.noLimit") : `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
   const others = view.players.filter((p) => p.id !== view.me);
   const actedCount = view.players.filter((p) => p.hasActed).length;
   const activeCount = view.players.filter((p) => !p.eliminated && p.decodedAtRound === null && !p.jammed).length;
@@ -265,6 +281,7 @@ export function Game({
   else if (me.eliminated) status = t("game.eliminated");
   else if (view.status === "final") status = view.canAnnounce ? t("game.finalHint") : t("game.finalDone");
   else if (me.jammed) status = t("game.jammed");
+  else if (confirming) status = t("game.confirmHint");
   else if (acted && myAction) status = t("game.sent", { action: t(`game.${myAction.kind}`), n: actedCount, total: activeCount });
   else if (signal === null && beacon === null) status = t("game.pickSignal");
   else if (beacon === null) status = t("game.pickAction");
@@ -325,8 +342,15 @@ export function Game({
             view={view}
             names={names}
             selected={signal}
-            onPick={canPick ? (n) => setSignal(signal === n ? null : n) : undefined}
-            resolution={msg.resolution ?? null}
+            onPick={
+              !canPick
+                ? undefined
+                : confirming && myAction.kind !== "echo"
+                  ? (n) => n !== myAction.signal && send({ ...myAction, signal: n })
+                  : (n) => setSignal(signal === n ? null : n)
+            }
+            resolution={resolution}
+            onRouletteDone={setRouletteDone}
           />
 
           <section className="my-code">
@@ -345,7 +369,13 @@ export function Game({
                     hint={hintsOn ? myHints[b.position] : undefined}
                     marks={hintsOn ? undefined : <BeaconMarks answers={view.myAnswers} position={b.position} signals={view.signals} />}
                     selected={beacon === b.position}
-                    onClick={canPick ? () => setBeacon(beacon === b.position ? null : b.position) : undefined}
+                    onClick={
+                      !canPick
+                        ? undefined
+                        : confirming && myAction.kind !== "situer"
+                          ? () => b.position !== myAction.beacon && send({ ...myAction, beacon: b.position })
+                          : () => setBeacon(beacon === b.position ? null : b.position)
+                    }
                   />
                 </Fragment>
               ))}
@@ -441,7 +471,7 @@ export function Game({
       )}
       {panel === "sound" && <SoundDialog onClose={() => setPanel("none")} />}
       {tour && panel === "none" && <Coach step={tourStep} onStep={setTourStep} onDone={() => setTour(false)} />}
-      {lastAnswer && lastAnswer.kind !== "situer" && panel === "none" && !tour && <AnswerSheet answer={lastAnswer} view={view} onClose={onDismissAnswer} />}
+      {lastAnswer && lastAnswer.kind !== "situer" && !held && panel === "none" && !tour && <AnswerSheet answer={lastAnswer} view={view} onClose={onDismissAnswer} />}
     </main>
   );
 }

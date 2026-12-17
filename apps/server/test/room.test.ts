@@ -251,6 +251,9 @@ describe("partie", () => {
     const t0 = Date.now();
     host.room.send("action", { kind: "situer", signal: v.view.radar[0]! });
     guest.room.send("action", { kind: "situer", signal: v.view.radar[1]! });
+    const confirming = await host.rec.next<ViewMessage>("view", (m) => m.confirmingMs !== null);
+    expect(confirming.confirmingMs).toBeGreaterThan(200);
+    expect(confirming.view.round).toBe(1);
     await host.rec.next<ViewMessage>("view", (m) => m.view.round === 2);
     expect(Date.now() - t0).toBeGreaterThan(250);
   });

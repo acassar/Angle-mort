@@ -123,7 +123,9 @@ try {
   await host.locator(".radar-tiles .tile").first().click();
   await host.getByRole("button", { name: /Situer/ }).click();
   await host.locator(".radar-slot.is-contested").first().waitFor();
-  await host.locator(".resolution").waitFor({ timeout: 15000 });
+  await host.getByText("Roulette…").waitFor({ timeout: 15000 });
+  // Pendant la roulette, aucune réponse ne trahit le gagnant.
+  if ((await host.locator(".my-tiles .placed-signal").count()) !== 0) throw new Error("réponse affichée avant la fin de la roulette");
   await host.waitForTimeout(400);
   await host.screenshot({ path: `${SHOTS}5r-roulette.png` });
   await host.getByText(/prends? le \d+/).waitFor({ timeout: 6000 });

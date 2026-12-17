@@ -118,6 +118,11 @@ export interface ViewMessage {
   readonly ranking: readonly RankingEntry[] | null;
   /** Pendant la révélation : prises et roulettes de la manche qui vient de se clore. */
   readonly resolution: RoundResolution | null;
+  /**
+   * Phase de confirmation : tout le monde a choisi, la manche se clôt dans ce délai (ms) sauf changement,
+   * qui la relance. Null hors confirmation.
+   */
+  readonly confirmingMs: number | null;
 }
 
 export interface PublicEvent {

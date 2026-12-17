@@ -208,6 +208,8 @@ const fr = {
   "game.rouletteWon": "{name} prend le {n}.",
   "game.rouletteLost": "{name} reçoit le {n}.",
   "game.lostNotice": "Le {wanted} est allé à {name}. Tu reçois le {n}.",
+  "game.confirming": "Confirmation · {n} s",
+  "game.confirmHint": "Tout le monde a choisi. Touche un autre signal (ou une autre balise) pour changer directement.",
 };
 
 export type MessageKey = keyof typeof fr;
@@ -418,6 +420,8 @@ const en: Dict = {
   "game.rouletteWon": "{name} takes {n}.",
   "game.rouletteLost": "{name} gets {n}.",
   "game.lostNotice": "{wanted} went to {name}. You get {n}.",
+  "game.confirming": "Confirming · {n} s",
+  "game.confirmHint": "Everyone has chosen. Tap another signal (or beacon) to switch right away.",
 };
 
 const de: Dict = {
@@ -625,6 +629,8 @@ const de: Dict = {
   "game.rouletteWon": "{name} nimmt die {n}.",
   "game.rouletteLost": "{name} bekommt die {n}.",
   "game.lostNotice": "Die {wanted} ging an {name}. Du bekommst die {n}.",
+  "game.confirming": "Bestätigung · {n} s",
+  "game.confirmHint": "Alle haben gewählt. Tippe auf ein anderes Signal (oder eine andere Bake), um direkt zu wechseln.",
 };
 
 export const DICTS: Record<Lang, Dict> = { fr, en, de };
