@@ -1,5 +1,5 @@
-import { canAct, canAnnounce, getPlayer, isJammed } from "./game.js";
-import type { Answer, Frequency, GameConfig, GameState, GameStatus, PlayerId, Signal } from "./types.js";
+import { canAct, canAnnounce, getPlayer, isJammed, votableColors } from "./game.js";
+import type { Action, Answer, Frequency, GameConfig, GameState, GameStatus, PlayerId, RoundResolution, Signal } from "./types.js";
 
 export interface OwnBeaconView {
   readonly position: number;
@@ -17,6 +17,10 @@ export interface PlayerPublicView {
   readonly eliminated: boolean;
   readonly decodedAtRound: number | null;
   readonly hasActed: boolean;
+  /** Signal réservé pour la manche (Situer ou Comparer), visible de tous ; null sinon (Écho compris). */
+  readonly claim: number | null;
+  /** Couleur votée pour remplir le radar, visible de tous. */
+  readonly vote: Frequency | null;
 }
 
 /** Ce qu'un joueur a le droit de voir. Son propre code n'y figure jamais pendant la partie. */
@@ -35,6 +39,12 @@ export interface PlayerView {
   readonly myAnswers: readonly Answer[];
   readonly canAct: boolean;
   readonly canAnnounce: boolean;
+  /** Mon action en cours pour la manche (modifiable jusqu'à la clôture). */
+  readonly myAction: Action | null;
+  /** Couleurs qu'on peut encore voter (il en reste dans la pioche). */
+  readonly votable: readonly Frequency[];
+  /** Résolution de la dernière manche close. */
+  readonly lastRound: RoundResolution | null;
   readonly winners: readonly PlayerId[];
 }
 
@@ -58,6 +68,8 @@ export function playerView(state: GameState, me: PlayerId): PlayerView {
       eliminated: p.eliminated,
       decodedAtRound: p.decodedAtRound,
       hasActed: p.pendingAction !== null,
+      claim: p.pendingAction && p.pendingAction.kind !== "echo" ? p.pendingAction.signal : null,
+      vote: p.vote,
     })),
     myBeacons: self.code.map((n, position) => ({
       position,
@@ -67,6 +79,9 @@ export function playerView(state: GameState, me: PlayerId): PlayerView {
     myAnswers: [...self.answers],
     canAct: canAct(state, me),
     canAnnounce: canAnnounce(state, me),
+    myAction: self.pendingAction,
+    votable: state.status === "playing" ? votableColors(state) : [],
+    lastRound: state.lastRound,
     winners: [...state.winners],
   };
 }

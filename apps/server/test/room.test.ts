@@ -15,7 +15,7 @@ afterAll(async () => {
   await colyseus.shutdown();
 });
 beforeEach(async () => {
-  GameRoom.timing = { roundMs: 2_000, finalMs: 2_000, botMinMs: 5, botMaxMs: 20, reconnectSeconds: 1, tourMaxMs: 60_000, graceMs: 0, revealMs: 0, prepMs: 0 };
+  GameRoom.timing = { roundMs: 2_000, finalMs: 2_000, botMinMs: 5, botMaxMs: 20, reconnectSeconds: 1, tourMaxMs: 60_000, graceMs: 0, revealMs: 0, prepMs: 0, settleMs: 0, rouletteMs: 0 };
   await colyseus.cleanup();
 });
 
@@ -97,7 +97,7 @@ describe("salon", () => {
     expect(host.lobby.settings).toMatchObject({ difficulty: "facile", echoes: 2, maxMisses: 2, maxRounds: 20 });
     host.room.send("settings", { roundSeconds: 45, difficulty: "difficile", prepSeconds: 7, echoes: 3, maxMisses: 1, maxRounds: 99 });
     const l = await host.rec.next<LobbyMessage>("lobby", (m) => m.settings.roundSeconds === 45);
-    expect(l.settings).toEqual({ roundSeconds: 45, difficulty: "difficile", prepSeconds: 0, echoes: 3, maxMisses: 1, maxRounds: 20 });
+    expect(l.settings).toEqual({ roundSeconds: 45, difficulty: "difficile", prepSeconds: 0, echoes: 3, maxMisses: 1, maxRounds: 20, layout: "reguliere" });
     host.rec.clear();
     host.room.send("settings", { difficulty: "impossible" });
     host.room.send("settings", { echoes: 2 });
@@ -218,6 +218,58 @@ describe("partie", () => {
     const next = await host.rec.next<ViewMessage>("view", (m) => m.view.round === 2);
     expect(next.revealing).toBe(false);
     expect(Date.now() - t0).toBeGreaterThan(250);
+  });
+
+  it("montre qui réserve quoi, règle les conflits à la roulette et applique le vote", async () => {
+    GameRoom.timing.revealMs = 300;
+    const host = await hostRoom();
+    const guest = await joinRoom(host.lobby.code, "Léa");
+    host.room.send("start", {});
+    const v = await host.rec.next<ViewMessage>("view");
+    const [a, b] = v.view.radar as [number, number];
+    host.room.send("action", { kind: "situer", signal: b });
+    host.room.send("vote", { freq: "vert" });
+    const seen = await guest.rec.next<ViewMessage>("view", (m) => m.view.players.some((p) => p.id === host.room.sessionId && p.claim === b && p.vote === "vert"));
+    expect(seen.view.round).toBe(1);
+    // Changement d'avis : le même signal que l'invitée, roulette à la clôture.
+    host.room.send("action", { kind: "situer", signal: a });
+    await guest.rec.next<ViewMessage>("view", (m) => m.view.players.some((p) => p.id === host.room.sessionId && p.claim === a));
+    guest.room.send("action", { kind: "comparer", signal: a, beacon: 0 });
+    const frozen = await host.rec.next<ViewMessage>("view", (m) => m.revealing);
+    expect(frozen.resolution!.claims.map((c) => [...c.rivals].sort())).toEqual([[host.room.sessionId, guest.room.sessionId].sort(), [host.room.sessionId, guest.room.sessionId].sort()]);
+    expect(frozen.resolution!.color).toBe("vert");
+    const next = await host.rec.next<ViewMessage>("view", (m) => m.view.round === 2);
+    expect(next.resolution).toBeNull();
+    expect(next.view.lastRound!.added.every((n) => next.view.signals[n]!.freq === "vert")).toBe(true);
+  });
+
+  it("attend un court délai sans changement avant de clore une manche où tout le monde a choisi", async () => {
+    GameRoom.timing.settleMs = 300;
+    const host = await hostRoom();
+    const guest = await joinRoom(host.lobby.code, "Léa");
+    host.room.send("start", {});
+    const v = await host.rec.next<ViewMessage>("view");
+    const t0 = Date.now();
+    host.room.send("action", { kind: "situer", signal: v.view.radar[0]! });
+    guest.room.send("action", { kind: "situer", signal: v.view.radar[1]! });
+    await host.rec.next<ViewMessage>("view", (m) => m.view.round === 2);
+    expect(Date.now() - t0).toBeGreaterThan(250);
+  });
+
+  it("sans limite de temps : pas de chrono, la manche attend tout le monde", async () => {
+    const host = await hostRoom();
+    const guest = await joinRoom(host.lobby.code, "Léa");
+    host.room.send("settings", { roundSeconds: 0 });
+    const l = await host.rec.next<LobbyMessage>("lobby", (m) => m.settings.roundSeconds === 0);
+    expect(l.roundSeconds).toBe(0);
+    host.room.send("start", {});
+    const v = await host.rec.next<ViewMessage>("view");
+    expect(v.remainingMs).toBeNull();
+    host.room.send("action", { kind: "situer", signal: v.view.radar[0]! });
+    await new Promise((r) => setTimeout(r, 2_300));
+    expect(host.rec.last<ViewMessage>("view")!.view.round).toBe(1);
+    guest.room.send("action", { kind: "echo", beacon: 0 });
+    await host.rec.next<ViewMessage>("view", (m) => m.view.round === 2);
   });
 
   it("laisse une marge après la fin affichée du chrono", async () => {
@@ -345,7 +397,7 @@ describe("partie", () => {
     host.room.send("start", {});
     const end = await host.rec.next<ViewMessage>("view", (m) => m.view.status === "ended", 15_000);
     expect(end.ranking).toHaveLength(8);
-    expect(serverGame(host.lobby.code).config.signalsPerFrequency).toBe(18);
+    expect(serverGame(host.lobby.code).config.signalsPerFrequency).toBe(24);
   }, 20_000);
 
   it("remplace par un bot un joueur parti en cours de partie", async () => {

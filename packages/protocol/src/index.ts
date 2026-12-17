@@ -1,4 +1,4 @@
-import type { Action, AnnounceResult, Answer, Guess, PlayerId, PlayerView, RankingEntry } from "@angle-mort/engine";
+import { LAYOUTS, type Action, type AnnounceResult, type Answer, type Frequency, type Guess, type Layout, type PlayerId, type PlayerView, type RankingEntry, type RoundResolution } from "@angle-mort/engine";
 
 /** Messages échangés entre le client et le serveur. Le serveur n'envoie que des codes, jamais de texte : le client traduit. */
 export type BotLevel = "facile" | "normal";
@@ -21,16 +21,16 @@ export interface LobbyMessage {
   readonly status: RoomStatus;
   readonly players: readonly LobbyPlayer[];
   readonly settings: GameSettings;
-  /** Durées effectives, en secondes, tirées des réglages. */
+  /** Durées effectives, en secondes, tirées des réglages (0 = sans limite de temps). */
   readonly roundSeconds: number;
   readonly finalSeconds: number;
-  /** Durée du temps de préparation avant la première manche, en secondes (0 = aucun). */
+  /** Durée du temps de préparation avant la première manche, en secondes (0 = aucun). Sans limite de temps, il dure jusqu'à ce que tous soient prêts. */
   readonly prepSeconds: number;
 }
 
 /** Réglages de la partie, choisis par l'hôte dans le salon. */
 export interface GameSettings {
-  /** Durée d'une manche, en secondes. */
+  /** Durée d'une manche, en secondes ; 0 = sans limite (la manche se clôt quand tout le monde a choisi). */
   readonly roundSeconds: number;
   /**
    * Difficulté du salon. Facile : aide automatique autorisée et indices sous les codes.
@@ -45,7 +45,12 @@ export interface GameSettings {
   readonly maxMisses: number;
   /** Manches avant les annonces finales. */
   readonly maxRounds: number;
+  /** Couleurs et lunes : motif fixe (régulière) ou tirées au hasard à chaque partie. */
+  readonly layout: Layout;
 }
+
+/** Valeur de roundSeconds qui retire la limite de temps. */
+export const UNLIMITED = 0;
 
 export const DIFFICULTIES = ["facile", "normal", "difficile"] as const;
 export type Difficulty = (typeof DIFFICULTIES)[number];
@@ -62,14 +67,14 @@ export function showsHints(d: Difficulty): boolean {
 
 /** Valeurs proposées pour chaque réglage (le serveur refuse le reste). */
 export const SETTING_CHOICES = {
-  roundSeconds: [15, 20, 30, 45, 60, 90],
-  prepSeconds: [0, 10, 20, 30, 60],
+  roundSeconds: [30, 45, 60, 90, 120, UNLIMITED],
+  prepSeconds: [0, 15, 30, 60, 90],
   echoes: [0, 1, 2, 3],
   maxMisses: [1, 2, 3],
   maxRounds: [10, 15, 20, 30],
 } as const satisfies Record<string, readonly number[]>;
 
-export const DEFAULT_SETTINGS: GameSettings = { roundSeconds: 30, difficulty: "facile", prepSeconds: 20, echoes: 2, maxMisses: 2, maxRounds: 20 };
+export const DEFAULT_SETTINGS: GameSettings = { roundSeconds: 60, difficulty: "facile", prepSeconds: 30, echoes: 2, maxMisses: 2, maxRounds: 20, layout: "reguliere" };
 
 /** Applique un changement de réglages venu du client, en ignorant les valeurs non proposées. */
 export function mergeSettings(current: GameSettings, patch: unknown): GameSettings {
@@ -86,6 +91,7 @@ export function mergeSettings(current: GameSettings, patch: unknown): GameSettin
     echoes: pick("echoes"),
     maxMisses: pick("maxMisses"),
     maxRounds: pick("maxRounds"),
+    layout: (LAYOUTS as readonly unknown[]).includes(p.layout) ? (p.layout as Layout) : current.layout,
   };
 }
 
@@ -110,6 +116,8 @@ export interface ViewMessage {
     readonly waitingFor: readonly PlayerId[];
   } | null;
   readonly ranking: readonly RankingEntry[] | null;
+  /** Pendant la révélation : prises, roulettes et vote de la manche qui vient de se clore. */
+  readonly resolution: RoundResolution | null;
 }
 
 export interface PublicEvent {
@@ -129,6 +137,8 @@ export interface ClientMessages {
   ready: Record<string, never>;
   backToLobby: Record<string, never>;
   action: Action;
+  /** Couleur des signaux qui rempliront le radar (null retire le vote). */
+  vote: { freq: Frequency | null };
   announce: { guess: Guess };
 }
 
